@@ -1,0 +1,14 @@
+[project]
+name = "forza-tuner"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "fastapi>=0.136.3",
+    "fastmcp>=3.3.1",
+    "python-dotenv>=1.2.2",
+    "uvicorn>=0.48.0",
+    "websockets>=16.0",
+]
