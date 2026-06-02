@@ -121,6 +121,7 @@ class Dashboard {
     this.forzaConnected = false;
     this._initGMeter();
     this._initConnectionBadge();
+    this._initCarEdit();
     this._bindWS();
   }
 
@@ -141,6 +142,54 @@ class Dashboard {
       this._badge.className = 'connection-badge ' + (gameOn ? 'connected' : 'disconnected');
     }
     if (this._badgeLabel) this._badgeLabel.textContent = label;
+  }
+
+  _initCarEdit() {
+    this.currentOrdinal = null;
+    const btnEdit = $('#btn-edit-car');
+    const btnSave = $('#btn-save-car');
+    const btnReset = $('#btn-reset-car');
+    const dispCont = $('#car-name-display-container');
+    const editCont = $('#car-name-edit-container');
+    const inpEdit = $('#inp-edit-car-name');
+
+    if (!btnEdit) return;
+
+    btnEdit.addEventListener('click', () => {
+      if (!this.currentOrdinal) return;
+      dispCont.style.display = 'none';
+      editCont.style.display = 'flex';
+      const currentName = $('#val-car-name').textContent;
+      inpEdit.value = currentName.startsWith('未知车型') ? '' : currentName;
+      inpEdit.focus();
+    });
+
+    btnReset.addEventListener('click', () => {
+      dispCont.style.display = 'block';
+      editCont.style.display = 'none';
+    });
+
+    btnSave.addEventListener('click', async () => {
+      if (!this.currentOrdinal) return;
+      const newName = inpEdit.value.trim();
+      
+      try {
+        const res = await fetch('/api/cars', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ordinal: String(this.currentOrdinal), name: newName })
+        });
+        if (res.ok) {
+          // Immediately update display to prevent flickering before next telemetry frame
+          $('#val-car-name').textContent = newName || `未知车型 #${this.currentOrdinal}`;
+        }
+      } catch (err) {
+        console.error('Failed to update car name', err);
+      }
+      
+      dispCont.style.display = 'block';
+      editCont.style.display = 'none';
+    });
   }
 
   _bindWS() {
@@ -218,6 +267,7 @@ class Dashboard {
     this._setText('#val-lap-num', data.lap?.number ?? '--');
 
     // ── Vehicle information ───────────────────────────────────────────────
+    this._setText('#val-car-name', data.car?.name ?? '--');
     this._setText('#val-car-class', data.car?.class ?? '--');
     this._setText('#val-car-pi', data.car?.pi ?? '--');
     this._setText('#val-drivetrain', data.car?.drivetrain ?? '--');
@@ -225,6 +275,39 @@ class Dashboard {
       ? `${fmt(data.performance.power_hp, 0)} HP` : '--');
     this._setText('#val-torque', data.performance?.torque_nm != null
       ? `${fmt(data.performance.torque_nm, 0)} Nm` : '--');
+
+    if (data.car?.ordinal) {
+       this.currentOrdinal = data.car.ordinal;
+       const btnEdit = $('#btn-edit-car');
+       if (btnEdit && btnEdit.style.display === 'none') {
+          btnEdit.style.display = 'inline';
+       }
+    }
+
+    // Auto-fill Tuning Calculator fields
+    const calcCarName = $('#inp-car-name');
+    if (calcCarName && data.car?.name && !data.car.name.startsWith('未知车型')) {
+      if (!calcCarName.dataset.userEdited) {
+        calcCarName.value = data.car.name;
+      }
+    }
+    
+    // Auto-fill calculator drivetrain
+    const calcDrivetrain = $('#inp-drivetrain');
+    if (calcDrivetrain && data.car?.drivetrain) {
+       const dtMap = { 'FWD': 'fwd', 'RWD': 'rwd', 'AWD': 'awd' };
+       if (dtMap[data.car.drivetrain]) {
+          calcDrivetrain.value = dtMap[data.car.drivetrain];
+       }
+    }
+    
+    // Auto-fill calculator power
+    const calcPower = $('#inp-power');
+    if (calcPower && data.performance?.power_hp != null && data.performance.power_hp > 0) {
+      if (!calcPower.dataset.userEdited) {
+        calcPower.value = fmt(data.performance.power_hp, 0);
+      }
+    }
   }
 
   _suspClass(val) {

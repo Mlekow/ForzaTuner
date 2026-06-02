@@ -190,10 +190,23 @@
           </div>
         </div>
 
-        <!-- vehicle information -->
         <div class="card">
           <div class="card-title"><span class="icon">🚗</span>车辆信息</div>
           <div style="display:flex;gap:20px;flex-wrap:wrap">
+            <div style="flex:1; min-width: 150px;">
+              <div style="font-size:11px;color:var(--text-muted);display:flex;align-items:center;gap:8px">
+                车型名称
+                <span id="btn-edit-car" style="cursor:pointer;color:var(--neon-cyan);display:none" title="自定义车辆名称">✏️</span>
+              </div>
+              <div id="car-name-display-container">
+                <div id="val-car-name" style="font-weight:600;font-size:16px;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">--</div>
+              </div>
+              <div id="car-name-edit-container" style="display:none;align-items:center;gap:4px;margin-top:4px;">
+                <input type="text" id="inp-edit-car-name" class="form-input" style="width:110px;padding:4px;font-size:12px" />
+                <button class="btn btn-primary" id="btn-save-car" style="padding:4px 6px;font-size:11px">保存</button>
+                <button class="btn btn-outline" id="btn-reset-car" style="padding:4px 6px;font-size:11px">重置</button>
+              </div>
+            </div>
             <div>
               <div style="font-size:11px;color:var(--text-muted)">级别</div>
               <div id="val-car-class" style="font-family:Rajdhani,sans-serif;font-size:22px;font-weight:700;color:var(--neon-cyan)">--</div>
@@ -409,9 +422,9 @@
   </div>
 </div>
 
-<script src="/static/js/websocket.js"></script>
-<script src="/static/js/dashboard.js"></script>
-<script src="/static/js/calculator.js"></script>
+<script src="/static/js/websocket.js?v=2"></script>
+<script src="/static/js/dashboard.js?v=2"></script>
+<script src="/static/js/calculator.js?v=2"></script>
 
 <script>
   // AI 聊天（本地记录模式）

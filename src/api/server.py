@@ -115,6 +115,29 @@ async def get_telemetry():
     return {"connected": store.is_connected, "data": t.to_dict()}
 
 
+class CarNameUpdate(BaseModel):
+    ordinal: str
+    name: str
+
+@app.post("/api/cars")
+async def update_car_name(req: CarNameUpdate):
+    from src.telemetry.packet import CAR_DB, CAR_DB_PATH
+    if not req.name.strip():
+        # Remove custom override if empty
+        if req.ordinal in CAR_DB:
+            del CAR_DB[req.ordinal]
+    else:
+        CAR_DB[req.ordinal] = req.name.strip()
+        
+    try:
+        with open(CAR_DB_PATH, 'w', encoding='utf-8') as f:
+            json.dump(CAR_DB, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        raise HTTPException(500, str(e))
+    return {"message": "Success"}
+
+
+
 # ── Adjustment calculation ────────────────────────────────────────────────────
 
 class TuneRequest(BaseModel):
