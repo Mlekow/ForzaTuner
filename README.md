@@ -97,6 +97,10 @@ Target Frequency: Track 2.8/3.0 Hz · Drift 3.2/2.6 Hz · Rally 2.0/2.2 Hz
 - Data starts arriving about 1-2 seconds after connecting to FH6.
 - MCP Server and API Server run independently and can be used simultaneously.
 
+### Credits
+Special thanks to the Forza community for the Car Ordinal mappings used in the telemetry database:
+- [tphshins/fh5idlist](https://github.com/tphshins/fh5idlist)
+- [addidotlol/FH4-Car-ID-List](https://github.com/addidotlol/FH4-Car-ID-List)
 ---
 
 <a id="中文"></a>
@@ -191,3 +195,8 @@ Gemini 会自动调用以下 MCP 工具：
 - FH6 的 UDP 包大小为 **331 字节**（含轮胎磨损字段），兼容 324 字节旧格式
 - 首次连接 FH6 后约 1-2 秒开始收到数据
 - MCP Server 和 API Server 独立运行，可同时使用
+
+### 致谢
+特别感谢 Forza 社区提供的车辆 ID（Car Ordinal）映射数据：
+- [tphshins/fh5idlist](https://github.com/tphshins/fh5idlist)
+- [addidotlol/FH4-Car-ID-List](https://github.com/addidotlol/FH4-Car-ID-List)
