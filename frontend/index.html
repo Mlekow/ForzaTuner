@@ -1,468 +1,135 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ForzaTuner — AI 辅助调校工具</title>
-  <meta name="description" content="Forza Horizon 6 AI 辅助调校工具，实时遥测分析 + 智能调校建议" />
-  <link rel="stylesheet" href="/static/css/style.css" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ForzaTuner - Telemetry Data Analysis</title>
+  <link rel="stylesheet" href="/static/css/style.css?v=4">
+  <!-- Chart.js for High Performance Canvas Charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
-<div class="app-container">
 
-  <!-- ══ Top navigation ═══════════════════════════ ═══════════════════════════ -->
+  <!-- Topbar -->
   <header class="topbar">
-    <a class="logo" href="#">
-      <div class="logo-icon">🏎</div>
-      <span class="logo-text">Forza<span>Tuner</span></span>
-    </a>
-
-    <nav class="nav-tabs" role="tablist">
-      <button class="nav-tab active" data-tab="dashboard" role="tab">📊 实时仪表盘</button>
-      <button class="nav-tab" data-tab="calculator" role="tab">🔧 调校计算</button>
-      <button class="nav-tab" data-tab="analysis" role="tab">📈 行为分析</button>
-      <button class="nav-tab" data-tab="history" role="tab">🗂 调校历史</button>
-    </nav>
-
-    <div class="connection-badge disconnected" id="connection-badge">
-      <div class="dot"></div>
-      <span class="label" id="connection-label">未连接游戏</span>
+    <div class="brand">Forza<span>Tuner</span> // TELEMETRY ANALYSIS</div>
+    
+    <div class="hud-strip">
+      <div class="hud-item"><span class="lbl">CAR</span><span class="val" id="hud-car" style="font-size:14px">--</span></div>
+      <div class="hud-item"><span class="lbl">GEAR</span><span class="val" id="hud-gear">N</span></div>
+      <div class="hud-item"><span class="lbl">SPEED</span><span class="val accent" id="hud-speed">0</span></div>
+      <div class="hud-item"><span class="lbl">RPM</span><span class="val" id="hud-rpm">0</span></div>
     </div>
+    
+    <div class="status-indicator disconnected" id="conn-badge" style="margin-right:16px;">
+      <div class="dot"></div>
+      <span id="conn-lbl">OFFLINE</span>
+    </div>
+    
+    <button id="btn-theme" style="background:transparent; border:1px solid var(--border); color:var(--text-main); padding:4px 8px; border-radius:4px; cursor:pointer;">🌓</button>
   </header>
 
-  <!-- ══ Main content ════════════════════════════ ═════════════════════════════ -->
-  <div class="main-content">
-
-    <!-- ──Left main panel ───────────────────────────────────────────── -->
-    <main class="left-panel">
-
-      <!-- ════ Tag Panel 1: Live Dashboard ════ -->
-      <section class="tab-panel active" id="panel-dashboard">
-
-        <!-- Speed/RPM/Gear -->
-        <div class="card">
-          <div class="card-title"><span class="icon">⚡</span>实时数据</div>
-          <div class="metric-hero">
-            <div class="metric-big">
-              <div class="value" id="val-speed">--</div>
-              <div class="unit">km/h</div>
-              <div class="label">车速</div>
-            </div>
-            <div class="metric-big">
-              <div class="value" id="val-rpm" style="font-size:36px">--</div>
-              <div class="unit">RPM</div>
-              <div class="label">转速</div>
-              <div class="rpm-bar-wrap">
-                <div class="rpm-bar" id="rpm-bar" style="width:0%"></div>
-              </div>
-            </div>
-            <div class="metric-big" style="flex:0.4">
-              <div class="gear-badge" id="val-gear">--</div>
-              <div class="label" style="margin-top:8px">档位</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Suspension travel -->
-        <div class="card">
-          <div class="card-title"><span class="icon">🔁</span>悬架行程 <span style="font-size:11px;color:var(--text-muted);font-family:monospace;margin-left:auto">理想区间 20%–80%</span></div>
-          <div class="suspension-grid">
-            <div class="susp-wheel">
-              <div class="wheel-label">前左 (FL)</div>
-              <div class="susp-bar-wrap">
-                <div class="susp-bar ok" id="susp-bar-fl" style="width:50%"></div>
-              </div>
-              <div class="susp-value" id="susp-val-fl">--</div>
-            </div>
-            <div class="susp-wheel">
-              <div class="wheel-label">前右 (FR)</div>
-              <div class="susp-bar-wrap">
-                <div class="susp-bar ok" id="susp-bar-fr" style="width:50%"></div>
-              </div>
-              <div class="susp-value" id="susp-val-fr">--</div>
-            </div>
-            <div class="susp-wheel">
-              <div class="wheel-label">后左 (RL)</div>
-              <div class="susp-bar-wrap">
-                <div class="susp-bar ok" id="susp-bar-rl" style="width:50%"></div>
-              </div>
-              <div class="susp-value" id="susp-val-rl">--</div>
-            </div>
-            <div class="susp-wheel">
-              <div class="wheel-label">后右 (RR)</div>
-              <div class="susp-bar-wrap">
-                <div class="susp-bar ok" id="susp-bar-rr" style="width:50%"></div>
-              </div>
-              <div class="susp-value" id="susp-val-rr">--</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- G force + tire temperature -->
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
-          <!-- G-force meter -->
-          <div class="card">
-            <div class="card-title"><span class="icon">🎯</span>G 力</div>
-            <div class="g-meter-wrap">
-              <canvas id="g-meter-canvas"></canvas>
-            </div>
-            <div style="display:flex;justify-content:space-around;margin-top:8px">
-              <div style="text-align:center">
-                <div style="font-size:11px;color:var(--text-muted)">横向</div>
-                <div id="val-g-lat" style="font-family:monospace;color:var(--neon-cyan)">--</div>
-              </div>
-              <div style="text-align:center">
-                <div style="font-size:11px;color:var(--text-muted)">纵向</div>
-                <div id="val-g-long" style="font-family:monospace;color:var(--neon-cyan)">--</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Tire temperature -->
-          <div class="card">
-            <div class="card-title"><span class="icon">🌡</span>轮胎温度</div>
-            <div class="tire-grid">
-              <div class="tire-temp-cell" id="tire-fl">
-                <div class="temp-val" id="tire-temp-fl">--</div>
-                <div class="temp-lbl">前左</div>
-              </div>
-              <div class="tire-temp-cell" id="tire-fr">
-                <div class="temp-val" id="tire-temp-fr">--</div>
-                <div class="temp-lbl">前右</div>
-              </div>
-              <div class="tire-temp-cell" id="tire-rl">
-                <div class="temp-val" id="tire-temp-rl">--</div>
-                <div class="temp-lbl">后左</div>
-              </div>
-              <div class="tire-temp-cell" id="tire-rr">
-                <div class="temp-val" id="tire-temp-rr">--</div>
-                <div class="temp-lbl">后右</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Driving input + lap time -->
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
-          <div class="card">
-            <div class="card-title"><span class="icon">🎮</span>驾驶输入</div>
-            <div class="input-bars">
-              <div class="input-row">
-                <span class="input-label">油门</span>
-                <div class="input-track"><div class="input-fill accel" id="bar-accel" style="width:0%"></div></div>
-                <span class="input-val" id="val-accel">0</span>
-              </div>
-              <div class="input-row">
-                <span class="input-label">刹车</span>
-                <div class="input-track"><div class="input-fill brake" id="bar-brake" style="width:0%"></div></div>
-                <span class="input-val" id="val-brake">0</span>
-              </div>
-              <div class="input-row">
-                <span class="input-label">离合</span>
-                <div class="input-track"><div class="input-fill clutch" id="bar-clutch" style="width:0%"></div></div>
-                <span class="input-val" id="val-clutch">0</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-title"><span class="icon">⏱</span>圈速</div>
-            <div style="display:flex;flex-direction:column;gap:10px">
-              <div>
-                <div style="font-size:11px;color:var(--text-muted)">最佳圈速</div>
-                <div id="val-best-lap" style="font-family:monospace;font-size:18px;color:var(--neon-green)">--</div>
-              </div>
-              <div>
-                <div style="font-size:11px;color:var(--text-muted)">上圈</div>
-                <div id="val-last-lap" style="font-family:monospace;font-size:16px">--</div>
-              </div>
-              <div>
-                <div style="font-size:11px;color:var(--text-muted)">当前圈</div>
-                <div id="val-current-lap" style="font-family:monospace;font-size:16px;color:var(--neon-cyan)">--</div>
-              </div>
-              <div style="display:flex;gap:16px;margin-top:2px">
-                <div>
-                  <div style="font-size:11px;color:var(--text-muted)">圈数</div>
-                  <div id="val-lap-num" style="font-family:monospace">--</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title"><span class="icon">🚗</span>车辆信息</div>
-          <div style="display:flex;gap:20px;flex-wrap:wrap">
-            <div style="flex:1; min-width: 150px;">
-              <div style="font-size:11px;color:var(--text-muted);display:flex;align-items:center;gap:8px">
-                车型名称
-                <span id="btn-edit-car" style="cursor:pointer;color:var(--neon-cyan);display:none" title="自定义车辆名称">✏️</span>
-              </div>
-              <div id="car-name-display-container">
-                <div id="val-car-name" style="font-weight:600;font-size:16px;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">--</div>
-              </div>
-              <div id="car-name-edit-container" style="display:none;align-items:center;gap:4px;margin-top:4px;">
-                <input type="text" id="inp-edit-car-name" class="form-input" style="width:110px;padding:4px;font-size:12px" />
-                <button class="btn btn-primary" id="btn-save-car" style="padding:4px 6px;font-size:11px">保存</button>
-                <button class="btn btn-outline" id="btn-reset-car" style="padding:4px 6px;font-size:11px">重置</button>
-              </div>
-            </div>
-            <div>
-              <div style="font-size:11px;color:var(--text-muted)">级别</div>
-              <div id="val-car-class" style="font-family:Rajdhani,sans-serif;font-size:22px;font-weight:700;color:var(--neon-cyan)">--</div>
-            </div>
-            <div>
-              <div style="font-size:11px;color:var(--text-muted)">PI 值</div>
-              <div id="val-car-pi" style="font-family:monospace;font-size:16px">--</div>
-            </div>
-            <div>
-              <div style="font-size:11px;color:var(--text-muted)">驱动</div>
-              <div id="val-drivetrain" style="font-family:monospace;font-size:16px">--</div>
-            </div>
-            <div>
-              <div style="font-size:11px;color:var(--text-muted)">功率</div>
-              <div id="val-power" style="font-family:monospace;font-size:14px">--</div>
-            </div>
-            <div>
-              <div style="font-size:11px;color:var(--text-muted)">扭矩</div>
-              <div id="val-torque" style="font-family:monospace;font-size:14px">--</div>
-            </div>
-          </div>
-        </div>
-
-      </section>
-
-      <!-- ════ Tab Panel 2: Tuning Calculator ════ -->
-      <section class="tab-panel" id="panel-calculator">
-        <div class="card">
-          <div class="card-title"><span class="icon">🔧</span>输入车辆参数</div>
-          <form class="calc-form" id="calc-form">
-            <div class="form-group">
-              <label class="form-label" for="inp-car-name">车辆名称（可选）</label>
-              <input class="form-input" id="inp-car-name" type="text" placeholder="例：兰博基尼 Huracán" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="inp-weight">整备质量（磅）</label>
-              <input class="form-input" id="inp-weight" type="number" placeholder="例：3200" min="500" max="8000" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="inp-weight-dist">前轴重量占比（%）</label>
-              <input class="form-input" id="inp-weight-dist" type="number" placeholder="例：54" min="20" max="80" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="inp-power">发动机马力（HP）</label>
-              <input class="form-input" id="inp-power" type="number" placeholder="例：650" min="50" max="2500" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="inp-drivetrain">驱动类型</label>
-              <select class="form-select" id="inp-drivetrain">
-                <option value="rwd">后驱 (RWD)</option>
-                <option value="awd">四驱 (AWD)</option>
-                <option value="fwd">前驱 (FWD)</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="inp-mode">调校用途</label>
-              <select class="form-select" id="inp-mode">
-                <option value="track">赛道</option>
-                <option value="street">街道</option>
-                <option value="drift">漂移</option>
-                <option value="rally">拉力赛</option>
-                <option value="drag">直线加速</option>
-              </select>
-            </div>
-            <div class="form-group full" style="flex-direction:row;gap:8px;justify-content:flex-end">
-              <button type="submit" class="btn btn-primary" id="btn-calc">✦ 计算调校</button>
-              <button type="button" class="btn btn-outline" id="btn-save-tune" style="display:none">💾 保存方案</button>
-            </div>
-          </form>
-        </div>
-
-        <div class="card" id="result-card" style="display:none">
-          <div class="card-title"><span class="icon">📋</span>调校建议</div>
-          <div class="tune-results" id="tune-result"></div>
-        </div>
-
-        <script>
-          // 显示结果卡片
-          document.getElementById('calc-form')?.addEventListener('submit', () => {
-            setTimeout(() => {
-              const result = document.getElementById('tune-result');
-              const card = document.getElementById('result-card');
-              if (result?.children.length > 0 && card) card.style.display = 'block';
-            }, 500);
-          });
-        </script>
-      </section>
-
-      <!-- ════ Tag Panel 3: Behavior Analysis ════ -->
-      <section class="tab-panel" id="panel-analysis">
-        <div class="card">
-          <div class="card-title"><span class="icon">📈</span>车辆行为诊断</div>
-          <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px">
-            <label class="form-label" style="white-space:nowrap">分析时长</label>
-            <input class="form-input" id="analyze-seconds" type="number"
-              value="10" min="5" max="60" style="width:80px" />
-            <span style="color:var(--text-muted);font-size:13px">秒</span>
-            <button class="btn btn-primary" id="btn-analyze">🔍 开始分析</button>
-          </div>
-          <p style="font-size:12px;color:var(--text-muted)">请先在游戏中正常驾驶一段时间，再点击分析按钮。数据基于最近 N 秒的遥测帧进行统计。</p>
-        </div>
-
-        <div class="card">
-          <div class="card-title"><span class="icon">🏆</span>综合评分</div>
-          <div class="score-ring-wrap">
-            <div class="score-ring" id="score-ring">
-              <svg width="80" height="80" viewBox="0 0 80 80">
-                <circle cx="40" cy="40" r="28" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="8"/>
-              </svg>
-              <div class="score-text" style="color:var(--text-muted)">--</div>
-            </div>
-            <div class="score-summary" id="score-summary">
-              点击「开始分析」以获取车辆行为诊断报告
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title"><span class="icon">⚠</span>检测到的问题</div>
-          <div class="issue-list" id="issue-list">
-            <div class="empty-state">
-              <div class="icon">🔍</div>
-              <p>等待分析...</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ════ Tag Panel 4: History ════ -->
-      <section class="tab-panel" id="panel-history">
-        <div class="card">
-          <div class="card-title">
-            <span class="icon">🗂</span>已保存的调校方案
-            <button class="btn btn-outline" id="btn-refresh-history" style="margin-left:auto;padding:4px 10px;font-size:11px">刷新</button>
-          </div>
-          <div style="display:flex;gap:8px;margin-bottom:12px">
-            <input class="form-input" id="history-filter" type="text" placeholder="按车辆名称筛选..." style="flex:1" />
-            <button class="btn btn-outline" id="btn-filter-history" style="padding:8px 12px">搜索</button>
-          </div>
-          <div class="tune-list" id="tune-history-list">
-            <div class="empty-state"><div class="icon">⏳</div><p>加载中...</p></div>
-          </div>
-        </div>
-        <script>
-          document.getElementById('btn-filter-history')?.addEventListener('click', () => {
-            const val = document.getElementById('history-filter')?.value;
-            window.tuneHistory?.reload(val);
-          });
-        </script>
-      </section>
-
-    </main>
-
-    <!-- ── AI assistant panel on the right ─────────────────────────────────────── -->
-    <aside class="right-panel">
-      <div class="ai-panel">
-        <div class="ai-header">
-          <div class="ai-avatar">🤖</div>
-          <div>
-            <div class="ai-name">调校 AI 助手</div>
-            <div class="ai-status">由 Gemini CLI (MCP) 驱动</div>
-          </div>
-        </div>
-
-        <div class="ai-messages" id="ai-messages">
-          <div class="chat-message ai">
-            <div class="msg-bubble">
-              你好！我是你的 Forza Horizon 6 调校助手。<br><br>
-              我可以通过 <strong>Gemini CLI MCP</strong> 实时读取你的遥测数据，帮你：<br>
-              • 分析转向不足/过度问题<br>
-              • 计算弹簧、减震器最优值<br>
-              • 解读悬架行程和轮胎温度<br>
-              • 给出具体调整数值建议<br><br>
-              <strong>如何使用 Gemini CLI：</strong><br>
-              在终端输入 <code>gemini</code> 命令，它会自动通过 MCP 读取实时数据。<br><br>
-              或者直接在下方输入问题，我来记录你的疑问 📝
-            </div>
-            <div class="msg-time">现在</div>
-          </div>
-        </div>
-
-        <!-- Quick Tips -->
-        <div class="quick-prompts">
-          <button class="quick-btn">我的车转向不足</button>
-          <button class="quick-btn">后轮过热怎么调</button>
-          <button class="quick-btn">悬架行程分析</button>
-          <button class="quick-btn">漂移调校建议</button>
-          <button class="quick-btn">最快圈速调校</button>
-        </div>
-
-        <!-- Input area (recording mode) -->
-        <div class="ai-input-area">
-          <textarea class="ai-input" id="ai-input" placeholder="记录调校问题或笔记..." rows="1"></textarea>
-          <button class="ai-send-btn" id="ai-send">↑</button>
+  <!-- Workspace -->
+  <div class="workspace">
+    
+    <!-- LEFT: Traces -->
+    <div class="col-left">
+      <!-- Speed & RPM Trace -->
+      <div class="panel panel-speed-rpm">
+        <div class="panel-header">Worksheet: Driver Performance (Speed & RPM)</div>
+        <div class="panel-content">
+          <canvas id="chart-speed"></canvas>
         </div>
       </div>
-    </aside>
-
-  </div>
-</div>
-
-<!-- Toast container -->
-<div class="toast-container" id="toast-container"></div>
-
-<!-- MCP description floating prompt -->
-<div style="position:fixed;bottom:20px;right:20px;z-index:200">
-  <div style="background:var(--bg-card);border:1px solid var(--border-accent);border-radius:var(--radius);padding:12px 16px;max-width:260px;box-shadow:var(--shadow-card)">
-    <div style="font-size:12px;color:var(--neon-cyan);font-weight:600;margin-bottom:6px">🤖 Gemini CLI MCP 配置</div>
-    <div style="font-size:11px;color:var(--text-muted);line-height:1.6">
-      在 <code style="color:var(--text-secondary)">~/.gemini/settings.json</code> 中添加 MCP Server：<br>
-      <code style="color:var(--neon-green);font-size:10px">"mcpServers": { "forza": { "command": "uv run python src/mcp/server.py" } }</code>
+      
+      <!-- Inputs Trace -->
+      <div class="panel panel-inputs">
+        <div class="panel-header">Worksheet: Driver Inputs (Throttle & Brake)</div>
+        <div class="panel-content">
+          <canvas id="chart-pedals"></canvas>
+        </div>
+      </div>
     </div>
+
+    <!-- RIGHT: Dynamics & AI -->
+    <div class="col-right">
+      <!-- Friction Circle -->
+      <div class="panel panel-friction">
+        <div class="panel-header">Vehicle Dynamics: G-G Diagram</div>
+        <div class="panel-content gg-canvas-container">
+          <canvas id="chart-gg"></canvas>
+        </div>
+      </div>
+      
+      <!-- High Density Chassis -->
+      <div class="panel panel-chassis">
+        <div class="panel-header">Chassis Details (Suspension & Temp & Slip)</div>
+        <div class="panel-content chassis-grid">
+          <!-- FL -->
+          <div class="wheel-block">
+            <div class="wheel-title">FL - FRONT LEFT</div>
+            <div class="wheel-data"><span class="lbl">SUSP</span><span class="val" id="s-val-fl">--%</span></div>
+            <div class="susp-bar"><div class="susp-fill" id="s-bar-fl"></div></div>
+            <div class="wheel-data" style="margin-top:4px"><span class="lbl">TEMP</span><span class="val" id="t-val-fl">--°C</span></div>
+            <div class="wheel-data"><span class="lbl">SLIP</span><span class="val" id="sl-val-fl">--°</span></div>
+          </div>
+          <!-- FR -->
+          <div class="wheel-block">
+            <div class="wheel-title">FR - FRONT RIGHT</div>
+            <div class="wheel-data"><span class="lbl">SUSP</span><span class="val" id="s-val-fr">--%</span></div>
+            <div class="susp-bar"><div class="susp-fill" id="s-bar-fr"></div></div>
+            <div class="wheel-data" style="margin-top:4px"><span class="lbl">TEMP</span><span class="val" id="t-val-fr">--°C</span></div>
+            <div class="wheel-data"><span class="lbl">SLIP</span><span class="val" id="sl-val-fr">--°</span></div>
+          </div>
+          <!-- RL -->
+          <div class="wheel-block">
+            <div class="wheel-title">RL - REAR LEFT</div>
+            <div class="wheel-data"><span class="lbl">SUSP</span><span class="val" id="s-val-rl">--%</span></div>
+            <div class="susp-bar"><div class="susp-fill" id="s-bar-rl"></div></div>
+            <div class="wheel-data" style="margin-top:4px"><span class="lbl">TEMP</span><span class="val" id="t-val-rl">--°C</span></div>
+            <div class="wheel-data"><span class="lbl">SLIP</span><span class="val" id="sl-val-rl">--°</span></div>
+          </div>
+          <!-- RR -->
+          <div class="wheel-block">
+            <div class="wheel-title">RR - REAR RIGHT</div>
+            <div class="wheel-data"><span class="lbl">SUSP</span><span class="val" id="s-val-rr">--%</span></div>
+            <div class="susp-bar"><div class="susp-fill" id="s-bar-rr"></div></div>
+            <div class="wheel-data" style="margin-top:4px"><span class="lbl">TEMP</span><span class="val" id="t-val-rr">--°C</span></div>
+            <div class="wheel-data"><span class="lbl">SLIP</span><span class="val" id="sl-val-rr">--°</span></div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- AI / Diagnostics -->
+      <div class="panel panel-ai">
+        <div class="panel-header">Engineer / Setup Assistant</div>
+        <div class="panel-content ai-panel">
+          <div class="ai-messages" id="ai-logs">
+            <div>[SYSTEM] MoTeC-style telemetry initialized.</div>
+            <div>[SYSTEM] Awaiting UDP packet from localhost:20777...</div>
+            <div style="color:var(--trace-throttle)">[TIP] Use 'gemini' CLI in terminal to query AI about understeer/oversteer.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
   </div>
-</div>
 
-<script src="/static/js/websocket.js?v=2"></script>
-<script src="/static/js/dashboard.js?v=2"></script>
-<script src="/static/js/calculator.js?v=2"></script>
+  <script>
+    // Theme Toggle Logic
+    const themeBtn = document.getElementById('btn-theme');
+    let isLight = localStorage.getItem('ft_theme') === 'light';
+    const applyTheme = () => {
+      document.documentElement.setAttribute('data-theme', isLight ? 'light' : 'dark');
+      localStorage.setItem('ft_theme', isLight ? 'light' : 'dark');
+      // Dispatch event for Chart.js to update colors
+      window.dispatchEvent(new Event('themechange'));
+    };
+    applyTheme();
+    themeBtn.addEventListener('click', () => { isLight = !isLight; applyTheme(); });
+  </script>
 
-<script>
-  // AI 聊天（本地记录模式）
-  const aiInput = document.getElementById('ai-input');
-  const aiSend = document.getElementById('ai-send');
-  const aiMessages = document.getElementById('ai-messages');
-
-  function addMsg(content, role) {
-    const now = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-    const div = document.createElement('div');
-    div.className = `chat-message ${role}`;
-    div.innerHTML = `<div class="msg-bubble">${content}</div><div class="msg-time">${now}</div>`;
-    aiMessages.appendChild(div);
-    aiMessages.scrollTop = aiMessages.scrollHeight;
-  }
-
-  function sendMsg() {
-    const text = aiInput.value.trim();
-    if (!text) return;
-    addMsg(text, 'user');
-    aiInput.value = '';
-
-    // 提示通过 Gemini CLI 获取 AI 回复
-    setTimeout(() => {
-      addMsg(
-        `问题已记录：「${text}」<br><br>` +
-        `💡 <strong>获取 AI 建议：</strong><br>` +
-        `在终端运行 <code>gemini</code>，然后输入相同问题，` +
-        `Gemini 会通过 MCP 自动读取你的实时遥测数据并给出调校建议。`,
-        'ai'
-      );
-    }, 500);
-  }
-
-  aiSend?.addEventListener('click', sendMsg);
-  aiInput?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); }
-  });
-</script>
+  <script src="/static/js/websocket.js?v=4"></script>
+  <script src="/static/js/dashboard.js?v=4"></script>
 </body>
 </html>
