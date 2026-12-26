@@ -368,6 +368,19 @@ window.aaUI = (() => {
       drift: tr('后半程较前半程漂移', 'Early-to-late drift') + sep + names(r.drift_keys),
     };
     const box = $('aa-verdict');
+    if (r.profile_mismatch) {
+      box.className = 'pending';
+      box.append(
+        node(
+          'strong',
+          tr(
+            '当前车型档案与 A/A 录像不一致。请切回原档案后重新分析。',
+            'Profile mismatch. Restore the original car profile and recheck A/A.',
+          ),
+        ),
+      );
+      return;
+    }
     box.className = r.ready ? 'accepted' : 'pending';
     box.append(
       node(
@@ -382,10 +395,14 @@ window.aaUI = (() => {
       box.append(
         node(
           'p',
-          tr('下一轮重新录 A，仅验证', 'Start a fresh A and test only ') +
+          tr('A/A 诊断指向', 'A/A suggests testing the ') +
             (p.axis === 'front' ? tr('前轴', 'front ') : tr('后轴', 'rear ')) +
             tr(p.name_zh, p.name) +
-            tr('，记录 B 的改动后恢复 A 复测。', ' in B. Log the change and restore A.'),
+            (r.effects
+              ? tr('。下方按同弯实测结果排序。', '. See measured changes ranked below.')
+              : r.probe
+                ? tr('。试探时只改这一项。', '. Change only this slider.')
+                : tr('。当前没有匹配的历史结果，暂不预测收益。', '. No matching estimate is available.')),
         ),
       );
     } else {
@@ -661,5 +678,8 @@ window.aaUI = (() => {
     ledger(data);
     if (data.ready) window.abaUI?.prepare(data);
   }
-  return { reset, open, pass, show, shift };
+  function refreshEffects() {
+    if (session && verified.checked && !$('aa-retry').disabled) check();
+  }
+  return { reset, open, pass, show, shift, refreshEffects };
 })();

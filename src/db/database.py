@@ -17,6 +17,7 @@ async def init_db() -> None:
     from .aa import SCHEMA as AA_SCHEMA
     from .baselines import SCHEMA
     from .effects import SCHEMA as EFFECT_SCHEMA
+    from .guided import SCHEMA as GUIDED_SCHEMA
 
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
@@ -47,6 +48,7 @@ async def init_db() -> None:
         await db.executescript(SCHEMA)
         await db.executescript(EFFECT_SCHEMA)
         await db.executescript(AA_SCHEMA)
+        await db.executescript(GUIDED_SCHEMA)
         await db.commit()
 
 

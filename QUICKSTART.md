@@ -26,6 +26,8 @@
 
 通过后在 A/A 报告中选一个参数，填 A 和 B，点「开始录制 A₁」。另录 **3 组 × 3 趟**，每趟只过一次目标弯。离开弯道后停车，在游戏中改好下一趟数值，登记实值再开跑。每组都按 A₁ → B → A₂ 跑足三趟，最后一次还原后跑完再停止录制。核对各阶段并确认控制条件，查看[改善、代价和保留建议](ABA.md)。
 
+确认后，完整合格批次会自动进入「调校库 → 调校效果库 · A/B/A」。再次核对同弯 A/A 时，可以查看[优先参数、具体调幅、预计改善和代价](RECOMMENDATIONS.md)，点击「带入试验计划」后核对原值。每批新录像都会对照已有的开录前预测。
+
 多趟驾驶可点「开始录制」。停止后打开本机录像，选择弯段并固定 A，在整份录像中按位置查找后续同弯。逐帧回放、质量提示、文件位置与故障恢复见[录制与复测指南](RECORDING.md)。
 
 ## 2　先验证工具，再判断调校
@@ -127,6 +129,7 @@ The dashboard owns UDP. The separate stdio service reads live data and reviews o
 | `calculate_baseline_tune` | Weight in lb, front ratio as a fraction, horsepower, drive and mode |
 | `save_tune_to_history`, `get_tune_history`, `get_tune_detail` | Local presets |
 | `get_tuning_trials` | Recent paired runs, driver notes and cautions, optionally by car ordinal |
+| `get_guided_effects` | List guided batches by car or pass a recording ID for the frozen prediction, error and [current estimates](RECOMMENDATIONS.md) |
 | `get_parameter_effects` | Active [single-slider estimates](EFFECTS.md) matched to a verified trial ID, including ranges and risks |
 
 Resources include `telemetry://live`, `telemetry://summary` and `tuning://history`. A useful prompt is “对照我最近一次干净右弯和已保存的试验，区分踏板变化与车辆平衡，只给我一个可回退的动作。”

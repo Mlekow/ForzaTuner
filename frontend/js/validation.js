@@ -44,20 +44,16 @@ window.abaUI = (() => {
     risk: tr('有效组触发副作用或恶化检查。', 'Adverse signal in a qualified group.'),
     no_effect: tr('超过改善门槛的组数不足。', 'Too few groups beat both controls beyond noise.'),
   };
-  const risks = {
-    ...trialEffects.risks,
-    slower: tr('固定位置门之间变慢', 'Slower gate time'),
-    driver: tr('手感变差或有冲突', 'Driver concern or disagreement'),
-  };
   const show = (k) => reasons[k] || aaUI.show(k);
-  const cost = (k) => risks[k] || k;
+  const cost = (k) => trialEffects.risks[k] || k;
   const reading = (x, unit = '') => (x == null ? '—' : signed(x, 2) + unit);
   const metricNames = (axis) => ({
     ...trialEffects.metricNames(axis),
     gate_ms: [tr('固定位置门用时', 'Gate time'), ' ms'],
   });
   const sliderName = (s) => tr(s.name_zh, s.name) + ' · ' + trialEffects.unit(s);
-  let reference,
+  let recommendation,
+    reference,
     sliders = [],
     live = null,
     version = 0,
@@ -77,14 +73,52 @@ window.abaUI = (() => {
       brakes: 'brake_front',
     }[p.key];
   }
+  function probe(out, p) {
+    const front = p.axis === 'front';
+    const name = (front ? tr('前轴', 'Front ') : tr('后轴', 'Rear ')) + tr(p.name_zh, p.name);
+    const unit = {
+      click: tr(' 格', ' click'),
+      game: tr(' 游戏单位', ' game unit'),
+      pp: tr(' 个百分点', ' pp'),
+    }[p.unit];
+    const card = node('section', null, 'probe');
+    const head = node('div', null, 'effect-head');
+    head.append(
+      node('b', tr('首次试探', 'Initial test')),
+      node('strong', name + ' ' + signed(p.step, 0) + unit),
+    );
+    if (p.key === 'brakes' && !front) {
+      head.append(
+        node(
+          'span',
+          tr('相当于前轴制动力占比 ', 'Equivalent front brake share change ') + signed(-p.step, 0) + unit,
+        ),
+      );
+    }
+    card.append(
+      head,
+      node('p', tr(p.note_zh, p.note)),
+      node(
+        'p',
+        tr(
+          '这是通用试验步长。本车尚无同弯实测收益可供预测，请按游戏读数填写 A 和 B。',
+          'Generic test step. No measured forecast for this car and corner. Enter A and B using the game readings.',
+        ),
+        'fine',
+      ),
+    );
+    out.append(card);
+  }
   async function prepare(data) {
     reference = data;
     plan.hidden = true;
-    if (!data?.ready) return;
+    $('aa-effects').replaceChildren();
+    if (!data?.ready || data.profile_mismatch) return;
     const all = await trialEffects.catalog();
     if (reference !== data) return;
     sliders = all.filter((s) => s.drives.includes(data.car.drivetrain));
     const suggested = suggest(data.parameter);
+    const preferred = data.effects?.status === 'recommend' ? data.effects.groups[0].parameter : suggested;
     picker.replaceChildren(
       ...sliders.map(
         (s) =>
@@ -95,11 +129,37 @@ window.abaUI = (() => {
       ),
     );
     plan.hidden = false;
-    if (sliders.some((s) => s.key === suggested)) picker.value = suggested;
+    if (sliders.some((s) => s.key === preferred)) picker.value = preferred;
     $('aba-start').disabled = !sliders.length;
     picker.onchange();
+    const out = $('aa-effects');
+    if (data.effects)
+      trialEffects.render(out, { effects: data.effects }, 'next', sliders.length ? use : null);
+    else if (data.probe) probe(out, data.probe);
   }
+  function use(g) {
+    if (!reference?.ready || !sliders.some((s) => s.key === g.parameter)) return;
+    picker.value = g.parameter;
+    picker.onchange();
+    recommendation = g;
+    after.value = g.after;
+    after.readOnly = true;
+    $('aba-prefill').hidden = false;
+    $('aba-verify').textContent = tr(
+      '仅适用于原值 ' + g.before + '。请在游戏中核对后手动填写 A。',
+      'Only tested from ' + g.before + '. Verify in game and enter A manually.',
+    );
+    before.focus();
+    plan.scrollIntoView({ block: 'center' });
+  }
+  $('aba-manual').onclick = () => {
+    picker.onchange();
+    before.focus();
+  };
   picker.onchange = () => {
+    recommendation = null;
+    after.readOnly = false;
+    $('aba-prefill').hidden = true;
     const s = sliders[picker.selectedIndex];
     $('aba-plan-error').textContent = s
       ? ''
@@ -118,14 +178,31 @@ window.abaUI = (() => {
       s.step +
       tr('。按游戏实值填写，工具不会改车。', '. Use actual game readings. Settings are manual.');
   };
+  function matchesPlan() {
+    if (!recommendation) return true;
+    const matches =
+      before.valueAsNumber === recommendation.before &&
+      after.valueAsNumber === recommendation.after &&
+      picker.value === recommendation.parameter;
+    $('aba-plan-error').textContent =
+      !matches && before.value
+        ? tr(
+            '与推荐原值不同，请改为手动填写并另做试验。',
+            'Different starting value. Enter a new trial manually.',
+          )
+        : '';
+    return matches;
+  }
+  before.oninput = matchesPlan;
   plan.onsubmit = async (e) => {
     e.preventDefault();
     const error = $('aba-plan-error');
+    if (!matchesPlan()) return;
     if (before.valueAsNumber === after.valueAsNumber) {
       error.textContent = tr('试调值 B 必须不同于 A。', 'B must differ from A.');
       return;
     }
-    if (!reference?.ready) return;
+    if (!reference?.ready || reference.profile_mismatch) return;
     const data = reference;
     $('aba-start').disabled = true;
     error.textContent = '';
@@ -136,18 +213,24 @@ window.abaUI = (() => {
           target: data.target_index,
           confirmed: data.confirmed,
           parameter: picker.value,
+          require_recommendation: !!recommendation,
           before: before.valueAsNumber,
           after: after.valueAsNumber,
         },
       });
     } catch (err) {
       error.textContent =
-        tr(
-          '无法开始。请核对 A/A、当前车型档案、参数值和录制状态。',
-          'Check A/A, car profile, slider values and recorder status.',
-        ) +
-        ' ' +
-        err.message;
+        err.message === 'HTTP 409' && recommendation
+          ? tr(
+              '当前无法使用此建议。请核对档案和录制状态，重新分析 A/A。',
+              'Recommendation unavailable. Verify profile and recorder, then recheck A/A.',
+            )
+          : tr(
+              '无法开始。请核对 A/A、当前车型档案、参数值和录制状态。',
+              'Check A/A, car profile, slider values and recorder status.',
+            ) +
+            ' ' +
+            err.message;
     } finally {
       $('aba-start').disabled = false;
     }
@@ -302,14 +385,19 @@ window.abaUI = (() => {
   };
 
   function outcome(r) {
-    const panel = node('div', null, 'aba-outcome ' + r.decision);
+    const { decision, title, reason } = guidedUI.reviewDecision(r);
+    const panel = node('div', null, 'aba-outcome ' + decision);
+    panel.dataset.batch = r.decision;
     const verdict = {
       keep_b: tr('本弯建议保留 B', 'Keep B for this corner'),
       restore_a: tr('建议恢复 A', 'Restore A'),
       hold: tr('暂用 A · 证据不足', 'Stay with A · Inconclusive'),
     };
-    const value = r.decision === 'keep_b' ? r.setting.after : r.setting.before;
-    panel.append(node('strong', verdict[r.decision] + sep + value + ' ' + trialEffects.unit(r.slider)));
+    const value = decision === 'keep_b' ? r.setting.after : r.setting.before;
+    panel.append(
+      node('strong', (title || verdict[decision]) + sep + value + ' ' + trialEffects.unit(r.slider)),
+    );
+    if (reason) panel.append(node('p', reason, 'caution'));
     if (r.blockers.length) {
       const list = node('ul');
       const codes = r.confirmed
@@ -379,7 +467,7 @@ window.abaUI = (() => {
           'aa-alert',
         ),
       );
-    if (r.decision === 'keep_b')
+    if (decision === 'keep_b')
       panel.append(
         node(
           'p',
@@ -643,6 +731,7 @@ window.abaUI = (() => {
         ),
       );
     if (r.confirmed && r.qualified) body.append(summary(r, names));
+    guidedUI.report(body, r);
     if (r.minimum_pp != null)
       body.append(
         node(
@@ -663,5 +752,11 @@ window.abaUI = (() => {
     body.append(node('h3', tr('逐组核验与回放', 'Review and replay each group')));
     for (const g of r.groups) body.append(groupView(r, g, names, expanded));
   }
-  return { prepare, status, open, reset };
+  function refreshEffects() {
+    if (session && !$('aba-refresh').disabled) {
+      $('aba-confirm').checked = false;
+      review();
+    }
+  }
+  return { prepare, status, open, reset, refreshEffects };
 })();

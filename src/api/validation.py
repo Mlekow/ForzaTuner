@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.api import recordings as rec
-from src.db import baselines
+from src.db import baselines, guided
 from src.tuning.effects import ARMS, fingerprint
 from src.tuning.parameters import validate_change
 from src.tuning.replay import open_replay
@@ -38,6 +38,7 @@ class Start(StrictRequest):
     before: float
     after: float
     confirmed: bool
+    require_recommendation: bool = False
 
 
 class Advance(StrictRequest):
@@ -96,17 +97,9 @@ def _signature(aa, rows):
     return sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-def _profiles(rows):
-    return {
-        b["label"]
-        for v in rows
-        if v["run"] and (b := v["run"]["corner"].get("benchmark")) and b.get("label")
-    }
-
-
 @router.post("/{recording_id}/aba/start")
 def start_trial(recording_id: str, request: Start):
-    with rec._actions, rec._errors():
+    with rec._evidence_lock, rec._actions, rec._errors():
         if not request.confirmed:
             raise ValueError("Verify the unchanged A/A setup first")
         if rec.recorder.status()["active"]:
@@ -119,7 +112,7 @@ def start_trial(recording_id: str, request: Start):
             request.parameter, request.before, request.after, request.before, report["car"]["drivetrain"]
         )
         profile = baselines.status()["label"]
-        if _profiles(rows) - {profile}:
+        if report["recorded_profile"] not in (None, profile) or rec.profiles(rows) - {profile}:
             raise RuntimeError("Select the original A/A car profile")
         plan = Plan(
             baseline_id=recording_id,
@@ -131,7 +124,9 @@ def start_trial(recording_id: str, request: Start):
             after=request.after,
             markers=[Marker(ns=0, arm="a", value=request.before)],
         )
-        return rec.recorder.start(validation=plan.model_dump())
+        return guided.start(
+            rec.recorder, plan.model_dump(), report, rows, request.require_recommendation
+        )
 
 
 @router.post("/{recording_id}/aba/next")
@@ -195,7 +190,7 @@ def _provenance(base, trial, original, rows, profile):
     elapsed = (datetime.fromisoformat(trial.info["started_at"]) - start).total_seconds() * 1000
     if elapsed <= base.info["duration_ms"]:
         yield "chronology"
-    if _profiles(original + rows) - {profile}:
+    if base.info.get("profile") not in (None, profile) or rec.profiles(original + rows) - {profile}:
         yield "profile_mismatch"
     # Stopping a recording need not reset the live run ID. Compare game
     # intervals for shared runs, and reject copied evidence under a new ID.
@@ -279,6 +274,7 @@ def _review(recording_id, request):
             }
             for v in bucket
         ]
+    result["library"] = guided.sync(trial, plan.model_dump(), aa, original, evidence, slider, result)
     return JSONResponse(
         {
             **result,
@@ -310,11 +306,11 @@ def _review(recording_id, request):
 
 @router.post("/{recording_id}/aba")
 def review_trial(recording_id: str, request: Review):
-    with rec._errors():
+    with rec._evidence_lock, rec._errors():
         return _review(recording_id, request)
 
 
 @router.post("/{recording_id}/aba/label")
 def annotate_trial(recording_id: str, request: Note):
-    with rec._errors():
+    with rec._evidence_lock, rec._errors():
         return _review(recording_id, request)

@@ -539,6 +539,7 @@ async function showCompare(intent, confirmed = false) {
             payload.setting = { parameter, before, after, restored, confirmed };
           }
           const saved = await api('/api/trials', payload);
+          if (saved.observation?.eligible) guidedUI.invalidate();
           if (seq === comparisonId) {
             form.hidden = true;
             if (runs.restored) {

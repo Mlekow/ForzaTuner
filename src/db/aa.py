@@ -22,6 +22,18 @@ def labels(recording_id):
 
 def annotate(recording_id, visit_id, label):
     with closing(sqlite3.connect(database.DB_PATH)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        old = db.execute(
+            "SELECT label FROM aa_labels WHERE recording=? AND visit=?", (recording_id, visit_id)
+        ).fetchone()
+        if (json.loads(old[0]) if old else None) == label:
+            return
+        # Retract dependent evidence in the same transaction as its correction.
+        db.execute(
+            """UPDATE guided_batches SET state='stale' WHERE recording IN (
+                      SELECT recording FROM guided_sources WHERE source=? AND visit=?)""",
+            (recording_id, visit_id),
+        )
         if label is None:
             db.execute("DELETE FROM aa_labels WHERE recording=? AND visit=?", (recording_id, visit_id))
         else:

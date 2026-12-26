@@ -402,6 +402,20 @@ window.recordingUI = (() => {
       if (seq === indexId) $('rec-open').disabled = false;
     }
   }
+  async function openGuided(id) {
+    viewMode('live');
+    panel(true);
+    resetIndex();
+    await list(id);
+    if (view !== 'live') return;
+    if ($('rec-files').value === id) await openIndex(false);
+    else
+      hint(
+        tr('找不到对应录像。请检查本机原包和索引。', 'Recording missing. Check the local capture and index.'),
+        true,
+      );
+    if (view === 'live') $('rec-panel').scrollIntoView({ block: 'start' });
+  }
   $('rec-open').onclick = () => openIndex();
   $('rec-run').onchange = segmentInfo;
   $('rec-only').onchange = () => visits(true);
@@ -534,5 +548,5 @@ window.recordingUI = (() => {
   document.addEventListener('visibilitychange', () => (document.hidden ? pause() : pollStatus()));
   pollStatus();
   setInterval(pollStatus, 2000);
-  return { pause, readout, present, referenceChanged, showSpatial, control, status };
+  return { pause, readout, present, referenceChanged, showSpatial, control, status, openGuided };
 })();

@@ -189,6 +189,7 @@ $('filter-trials').onclick = () => {
   reloadTrials();
 };
 async function reloadTrials() {
+  guidedUI.load();
   const seq = ++trialRequest,
     container = $('trials');
   $('filter-trials').textContent = trialFilter
