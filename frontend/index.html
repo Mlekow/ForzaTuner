@@ -5,13 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>ForzaTuner · FH6</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="/static/css/style.css?v=5" />
-    <script defer src="/static/js/i18n.js?v=5"></script>
-    <script defer src="/static/js/websocket.js?v=5"></script>
-    <script defer src="/static/js/charts.js?v=5"></script>
-    <script defer src="/static/js/dashboard.js?v=5"></script>
-    <script defer src="/static/js/review.js?v=5"></script>
-    <script defer src="/static/js/calculator.js?v=5"></script>
+    <link rel="stylesheet" href="/static/css/style.css?v=6" />
+    <script defer src="/static/js/i18n.js?v=6"></script>
+    <script defer src="/static/js/websocket.js?v=6"></script>
+    <script defer src="/static/js/charts.js?v=6"></script>
+    <script defer src="/static/js/dashboard.js?v=6"></script>
+    <script defer src="/static/js/input-chart.js?v=6"></script>
+    <script defer src="/static/js/review.js?v=6"></script>
+    <script defer src="/static/js/experiment.js?v=6"></script>
+    <script defer src="/static/js/calculator.js?v=6"></script>
   </head>
   <body>
     <header>
@@ -53,6 +55,8 @@
             <div class="pair" id="samples">
               <button id="sample-a" data-en="Demo A">样例 A</button
               ><button id="sample-b" data-en="Demo B">样例 B</button>
+              <button id="sample-c" data-en="Demo C">样例 C</button>
+              <button id="sample-a2" data-en="Repeat A">复跑 A</button>
             </div>
             <div class="pair">
               <select id="seconds" aria-label="Review window">
@@ -115,18 +119,34 @@
                 <button id="clear" class="small" data-en="Unpin">清除基准</button>
                 <span id="pinned" class="fine"></span>
               </div>
-              <div id="comparison" aria-live="polite"></div>
-              <form id="trial" hidden>
-                <input
-                  id="change"
-                  required
-                  maxlength="300"
-                  aria-label="Change"
-                  data-placeholder="这趟改了什么？如前防倾杆 30 → 29|What changed? e.g. front ARB 30 → 29"
-                />
-                <button class="primary" data-en="Save trial">保存对照</button>
-              </form>
+              <p id="pin-guide" class="fine"></p>
             </div>
+          </article>
+          <article class="panel experiment" id="experiment" hidden>
+            <div class="section-title">
+              <h2 data-en="Compare passes">同弯对照</h2>
+              <label class="intent"
+                ><span data-en="What changed in B?">B 改了什么？</span>
+                <select id="intent">
+                  <option value="unknown" data-en="Unspecified">尚未说明</option>
+                  <option value="repeat" data-en="Unchanged repeat">原设定复跑</option>
+                  <option value="driver" data-en="Driving only">只改操作</option>
+                  <option value="setup" data-en="Setup only">只改调校</option>
+                </select>
+              </label>
+            </div>
+            <div id="comparison" aria-live="polite"></div>
+            <div id="restore"></div>
+            <form id="trial" hidden>
+              <input
+                id="change"
+                required
+                maxlength="300"
+                aria-label="Change"
+                data-placeholder="这趟改了什么？如前防倾杆 30 → 29|What changed? e.g. front ARB 30 → 29"
+              />
+              <button class="primary" data-en="Save trial">保存对照</button>
+            </form>
           </article>
           <article class="panel chassis">
             <div class="section-title">

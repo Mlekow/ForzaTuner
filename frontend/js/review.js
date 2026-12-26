@@ -3,11 +3,14 @@ const labels = {
   front: tr('前轴侧滑偏高，可能推头', 'Front slip · possible push'),
   rear: tr('后轴侧滑偏高，可能甩尾', 'Rear slip · possible rotation'),
   both: tr('两轴同时失去抓地', 'Both axles sliding'),
-  none: tr('未见持续的单轴侧滑', 'No persistent axle bias'),
+  none: tr('侧滑未达到提示阈值', 'Below the slip alert threshold'),
   mixed: tr('前后轴交替侧滑', 'Mixed slip pattern'),
 };
 const tests = {
-  lift: '侧滑与快速收油重合。入弯前试着缓收油门，先观察车尾变化。',
+  lift: '收油在后轴侧滑之前或同一帧。先试着缓收油门，观察车尾变化。',
+  release: '松刹后不久出现侧滑。保持相同入弯速度，只试着把刹车松得更平缓。',
+  signal: '这个弯里有车速不一致或数据间断，请检查接收状态并重新采集。',
+  baseline: '暂不改车。固定为 A，用相同走线、入弯速度和操作复跑，再选择「原设定复跑」。',
   travel: '侧滑时悬架接近行程极限。先在平整路面复测，暂不改防倾杆。',
   repeat: '保持设定，按相近的速度和走线再跑一次。观察前后轴侧滑占比和出弯速度。',
   entry: '先把刹车点提前约 5 米，保持入弯点和调校不变。观察带刹时侧滑是否减少。',
@@ -18,11 +21,6 @@ const tests = {
   unload: '本段有路肩、积水、碰撞或手刹信号。先避开干扰复跑，暂不改车。',
   partial: '弯道记录不完整。把弯前和弯后的直线一起录入，再判断是否需要改车。',
 };
-const phaseLabel = {
-  brake: tr('带刹', 'Braking'),
-  coast: tr('收油或轻油', 'Coast / light throttle'),
-  power: tr('给油', 'On throttle'),
-};
 const problems = {
   source: tr('数据来源不同', 'different sources'),
   car: tr('车型、级别、PI 或驱动不同', 'different car, PI, class or drivetrain'),
@@ -30,6 +28,7 @@ const problems = {
   partial: tr('弯道截取不完整', 'incomplete bend'),
   disturbed: tr('有干扰信号', 'disturbed segment'),
   path: tr('方向或路线不匹配', 'direction or route mismatch'),
+  order: tr('同一段驾驶内请按 A、B、复跑的先后选择', 'Use chronological passes within a drive'),
   speed: tr('入弯速度相差超过 10%', 'entry speed differs by over 10%'),
 };
 const cornerLabel = (c, i) =>
@@ -51,7 +50,7 @@ async function loadReview(sample) {
 $('review').onclick = () => (report ? viewMode('review') : loadReview());
 $('capture').onclick = () => loadReview();
 $('sample-a').onclick = $('try').onclick = () => loadReview('a');
-$('sample-b').onclick = () => loadReview('b');
+for (const id of ['b', 'c', 'a2']) $('sample-' + id).onclick = () => loadReview(id);
 $('export').onclick = () => {
   const link = node('a');
   link.download = 'forzatuner-' + report.source + '-' + report.run_id + '.json';
@@ -133,6 +132,8 @@ function selectCorner(i) {
     b.classList.toggle('selected', i === j);
     b.setAttribute('aria-pressed', String(i === j));
   });
+  comparisonId++;
+  $('experiment').hidden = true;
   $('ab').hidden = !c;
   finding.replaceChildren();
   if (!c) {
@@ -200,148 +201,103 @@ function selectCorner(i) {
     bar.append(fill);
     finding.append(row(label, sec(c.loss_ms[axis]) + '  /  ' + fmt(ratio * 100, 1) + '%'), bar);
   }
-  const tip = node('div', null, 'tip');
-  const phase = c.phase ? phaseLabel[c.phase] + '  ·  ' : '';
-  tip.append(node('strong', phase + tr('下一趟', 'Next run')), node('p', tr(tests[c.test], c.suggestion)));
-  if (c.test === 'front_arb' || c.test === 'rear_arb') {
-    const line = node('label', null, 'arb'),
-      input = node('input'),
-      target = node('output');
-    input.type = 'number';
-    input.min = '1';
-    input.max = '65';
-    input.step = '.01';
-    input.placeholder = '1 – 65';
-    input.oninput = () => {
-      const x = input.valueAsNumber;
-      target.textContent = !input.value
-        ? ''
-        : !input.validity.valid
-          ? tr('核对范围', 'Check range')
-          : x <= 1
-            ? tr('已到下限', 'At minimum')
-            : '→ ' + Math.max(1, x - 1).toFixed(2);
+  const event = c.event;
+  if (c.clean && c.complete && event) {
+    const marker = node(
+      'button',
+      (event.preexisting ? tr('入弯前已侧滑', 'Already sliding') : tr('定位持续侧滑', 'Locate slip')) +
+        ' · ' +
+        sec(fromMs(c, event)) +
+        ' ↗',
+      'small',
+    );
+    marker.onclick = () => {
+      seekSlip(c);
+      document.querySelector('.traces').scrollIntoView({ block: 'nearest' });
     };
-    line.append(
+    const detail = node('div', null, 'event');
+    detail.append(
+      marker,
       node(
         'span',
-        c.test === 'front_arb'
-          ? tr('当前前防倾杆', 'Current front ARB')
-          : tr('当前后防倾杆', 'Current rear ARB'),
+        tr('油门 ', 'Throttle ') +
+          fmt(event.throttle_pct) +
+          '%  ·  ' +
+          tr('制动 ', 'Brake ') +
+          fmt(event.brake_pct) +
+          '%',
         'fine',
       ),
-      input,
-      target,
     );
-    tip.append(line);
+    finding.append(detail);
+    if (!event.preexisting)
+      for (const [lag, label] of [
+        [event.lift_ms, tr('收油', 'Lift')],
+        [event.brake_release_ms, tr('松刹', 'Brake release')],
+      ]) {
+        if (lag != null)
+          finding.append(
+            node(
+              'p',
+              label +
+                (lag
+                  ? tr('早于侧滑 ', ' preceded slip by ') + lag + ' ms'
+                  : tr('与侧滑在同一帧', ' and slip in the same frame')),
+              'fine',
+            ),
+          );
+      }
   }
+  const tip = node('div', null, 'tip');
+  tip.id = 'single-tip';
+  tip.append(node('strong', tr('单趟建议', 'Single-pass test')), node('p', tr(tests[c.test], c.suggestion)));
   finding.append(tip);
   $('pin').disabled = !c.complete || !c.clean;
-  const mid = (c.start_ms + c.end_ms) / 2;
-  scrubTo(report.trace.findIndex((f) => f.timestamp_ms >= mid));
+  seekSlip(c);
   showCompare();
 }
-
-const pinKey = () => 'ft_reference_v1_' + (report.source === 'sample' ? 'sample' : 'game');
-function pick() {
-  return {
-    corner: currentBend(),
-    car: report.car,
-    run_id: report.run_id,
-    demo: report.source === 'sample',
-    index: selectedCorner,
-    saved: new Date().toLocaleString(),
+function fromMs(c, event) {
+  return c.start_ms - report.start_ms + event.offset_ms;
+}
+function seekSlip(c) {
+  const target = c.event ? c.start_ms + c.event.offset_ms : (c.start_ms + c.end_ms) / 2;
+  let index = report.trace.findIndex((f) => f.timestamp_ms >= target);
+  if (index > 0 && target - report.trace[index - 1].timestamp_ms < report.trace[index].timestamp_ms - target)
+    index--;
+  scrubTo(index);
+}
+function arbTarget(tip, status) {
+  const line = node('label', null, 'arb'),
+    input = node('input'),
+    target = node('output');
+  input.type = 'number';
+  input.min = '1';
+  input.max = '65';
+  input.step = '.01';
+  input.placeholder = '1 – 65';
+  input.oninput = () => {
+    const x = input.valueAsNumber;
+    target.textContent = !input.value
+      ? ''
+      : !input.validity.valid
+        ? tr('核对范围', 'Check range')
+        : x <= 1
+          ? tr('已到下限', 'At minimum')
+          : '→ ' + Math.max(1, x - 1).toFixed(2);
   };
+  line.append(
+    node(
+      'span',
+      status === 'front_arb'
+        ? tr('当前前防倾杆', 'Current front ARB')
+        : tr('当前后防倾杆', 'Current rear ARB'),
+      'fine',
+    ),
+    input,
+    target,
+  );
+  tip.append(line);
 }
-$('pin').onclick = () => {
-  localStorage.setItem(pinKey(), JSON.stringify(pick()));
-  showCompare();
-};
-$('clear').onclick = () => {
-  localStorage.removeItem(pinKey());
-  showCompare();
-};
-let comparisonId = 0;
-async function showCompare() {
-  const seq = ++comparisonId;
-  $('trial').hidden = true;
-  $('trial').reset();
-  const out = $('comparison'),
-    b = pick();
-  let a;
-  try {
-    a = JSON.parse(localStorage.getItem(pinKey()));
-  } catch {
-    a = null;
-  }
-  out.replaceChildren();
-  $('clear').hidden = !a;
-  $('pinned').textContent = a
-    ? 'A · ' + cornerLabel(a.corner, a.index) + ' · ' + a.car.name
-    : tr('仅存于此浏览器', 'This browser only');
-  $('pin').textContent = a ? tr('替换基准', 'Replace A') : tr('固定为 A', 'Pin as A');
-  const same =
-    a &&
-    a.run_id === b.run_id &&
-    a.corner.start_ms === b.corner.start_ms &&
-    a.corner.end_ms === b.corner.end_ms;
-  if (!a || same) {
-    out.append(
-      node(
-        'p',
-        b.demo
-          ? same
-            ? tr(
-                '已固定。切换至另一个样例，选择同一弯道查看差值。',
-                'Pinned. Switch demos and choose the same bend.',
-              )
-            : tr('试着固定样例 A 的 01 右弯，再切到样例 B。', 'Pin bend 01 from demo A, then open demo B.')
-          : tr(
-              '固定完整弯道，再跑一趟并点击「复盘实测」。只改一个变量。',
-              'Pin a full bend. Change one setting, repeat and capture again.',
-            ),
-        'fine',
-      ),
-    );
-    return;
-  }
-  try {
-    const answer = await api('/api/tune/compare', { a, b });
-    if (seq !== comparisonId) return;
-    if (!answer.comparable) {
-      out.append(
-        node(
-          'p',
-          tr('暂不比较 · ', 'Cannot compare · ') + answer.reasons.map((r) => problems[r]).join(' / '),
-        ),
-      );
-      return;
-    }
-    showDeltas(out, answer);
-    if (!b.demo) {
-      $('trial').hidden = false;
-      $('trial').querySelector('button').disabled = false;
-      $('trial').onsubmit = async (event) => {
-        event.preventDefault();
-        const change = $('change').value.trim();
-        if (!change) return notify(tr('请写下本次改动', 'Describe this change'));
-        const button = $('trial').querySelector('button');
-        button.disabled = true;
-        try {
-          await api('/api/trials', { a, b, change });
-          if (seq === comparisonId) $('trial').hidden = true;
-          notify(tr('本次对照已保存到调校库', 'Saved comparison in Setups'));
-        } catch (err) {
-          button.disabled = false;
-          fail(err);
-        }
-      };
-    }
-  } catch (e) {
-    if (seq === comparisonId) fail(e);
-  }
-}
-
 function showDeltas(out, answer) {
   const d = answer.delta;
   const cautions = {
@@ -352,7 +308,7 @@ function showDeltas(out, answer) {
     slower_exit: tr('侧滑减少，但出弯更慢', 'Less slip with a slower exit'),
   };
   out.append(
-    node('strong', tr('本次 − A', 'Current − A')),
+    node('strong', tr('差值 · B − A', 'Differences · B − A')),
     row(
       tr('侧滑占比 · 前 / 后 / 双轴', 'Slip · F / R / both'),
       [d.front_pp, d.rear_pp, d.both_pp].map((n) => signed(n)).join(' / ') + tr(' 个百分点', ' pp'),

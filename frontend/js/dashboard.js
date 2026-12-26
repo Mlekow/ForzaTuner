@@ -49,6 +49,8 @@ function viewMode(next) {
   $('garage').hidden = view !== 'setup';
   $('drive').hidden = view === 'setup';
   $('engineer').hidden = view !== 'review';
+  $('experiment').hidden = true;
+  comparisonId++;
   $('layout').classList.toggle('frozen', view === 'review');
   $('observations').hidden = true;
   if (view === 'setup') {
@@ -160,8 +162,8 @@ function render() {
   $('class-pi').textContent = car ? car.class + ' ' + car.pi : '';
   $('drive-type').textContent = car?.drivetrain ?? '';
   $('help').hidden = !!f;
-  $('sample-a').classList.toggle('selected', demo && report.sample === 'a');
-  $('sample-b').classList.toggle('selected', demo && report.sample === 'b');
+  for (const variant of ['a', 'b', 'c', 'a2'])
+    $('sample-' + variant).classList.toggle('selected', demo && report.sample === variant);
   [...instruments, ...wheels, ...forces].forEach((update) => update(f));
   const time = f ? f.timestamp_ms - (frozen ? frames[0] : frames.at(-1)).timestamp_ms : 0;
   $('clock').textContent = f ? (frozen || held ? sec(time) : 'LIVE') : '—';

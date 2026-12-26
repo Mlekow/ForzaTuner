@@ -915,3 +915,98 @@ pre {
   font: bold 14px var(--mono);
   color: var(--accent);
 }
+#pin-guide {
+  margin-top: 9px;
+}
+#samples > button:not(:first-child, :last-child) {
+  border-left: 0;
+}
+.experiment {
+  grid-column: 1/-1;
+}
+.event,
+.intent,
+#restore {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.event {
+  margin-top: 12px;
+}
+#restore:not(:empty) {
+  margin-top: 12px;
+}
+.experiment .section-title {
+  flex-wrap: wrap;
+}
+.intent {
+  font-size: 13px;
+  color: var(--sub);
+}
+.intent select {
+  color: var(--ink);
+  height: 32px;
+  font-size: 13px;
+}
+#comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+#comparison > :only-child {
+  grid-column: 1/-1;
+}
+#comparison .tip {
+  margin-top: 0;
+}
+.decision strong {
+  color: var(--accent);
+}
+.decision .fine {
+  margin: 5px 0;
+}
+.deltas {
+  margin: 14px 0 4px;
+}
+.input-chart {
+  padding: 11px 14px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+.input-chart strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+#trials .input-chart {
+  margin-top: 13px;
+}
+#trials .row,
+.experiment .row {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+#trials .measure,
+.experiment .measure {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .layout.frozen .experiment {
+    grid-row: 2;
+  }
+  #comparison {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .actions .pair {
+    flex: 1 1 auto;
+  }
+  .actions .pair > * {
+    flex: auto;
+  }
+  #samples button {
+    padding: 0 6px;
+  }
+}

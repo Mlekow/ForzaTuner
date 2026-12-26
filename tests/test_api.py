@@ -30,7 +30,16 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
     async def test_offline_assets(self):
         page = (await self.client.get("/")).text
         self.assertNotIn('src="https://', page)
-        for file in ("charts", "websocket", "i18n", "dashboard", "calculator", "review"):
+        for file in (
+            "charts",
+            "websocket",
+            "i18n",
+            "dashboard",
+            "calculator",
+            "review",
+            "experiment",
+            "input-chart",
+        ):
             path = "/static/js/" + file + ".js"
             self.assertIn(path, page)
             self.assertEqual((await self.client.get(path)).status_code, 200)
@@ -48,7 +57,7 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual("Test Car" in path.read_text(), bool(name))
 
     async def test_service_waiting_and_demo_isolation(self):
-        for variant in "ab":
+        for variant in ("a", "b", "c", "a2"):
             data = (await self.client.get("/api/tune/review?sample=" + variant)).json()
             self.assertFalse(data["connected"])
             self.assertEqual(data["source"], "sample")

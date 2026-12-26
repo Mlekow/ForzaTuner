@@ -32,9 +32,11 @@ There is no tire wear, track ID, inner/outer temperature or actual setup in FH6 
 Do not infer camber from left/right temperature differences or invent current settings.
 Use get_tuning_trials to inspect prior user-recorded tests. Change notes are unverified
 driver annotations. Look for differences in inputs, tire heat and exit speed.
-For a repeatable off-throttle push, try front ARB −1.0 if adjustable. For a repeatable
-loose rear on coast, try rear ARB −1.0. Check both axle slip shares and exit speed on
-the same bend at similar entry speed. Never claim a faster lap from a slip change alone.
+Read event timing and the latest trial's return_check (if present) or attribution.
+A change AFTER slip may be a response. Steering is an input, not a road wheel angle.
+Recommend an ARB test only for front_arb or rear_arb after matched unchanged passes.
+If inputs differ or evidence is missing, repeat before isolating the setup. A candidate
+in A/B/A is provisional. Never claim a faster lap from a slip change alone.
 """,
 )
 

@@ -17,11 +17,12 @@ def bend(front=1.35, rear=0.6, step=20):
             is_race_on=1,
             timestamp_ms=t,
             speed_ms=30,
+            velocity_z=30,
             drivetrain=1,
             acceleration_x=8 if 200 <= t <= 2000 else 0,
             suspension_travel=WheelData(0.5, 0.5, 0.5, 0.5),
             tire_temp=WheelData(80, 80, 80, 80),
-            tire_slip_angle=WheelData(front, -front, rear, -rear),
+            tire_slip_angle=WheelData(front, -front, rear, -rear) if 200 <= t <= 2000 else WheelData(),
         )
         frames.append(f)
     return frames
@@ -53,11 +54,11 @@ class DetectorTest(unittest.TestCase):
         data = build_structured_diagnosis(analyze_telemetry(bend()))
         self.assertTrue(data["understeer"]["detected"])
         self.assertAlmostEqual(data["understeer"]["front_slip_norm"], 1.35)
-        self.assertEqual(data["corners"][0]["test"], "front_arb")
+        self.assertEqual(data["corners"][0]["test"], "repeat")
 
     def test_phase_before_setup_and_both_axles(self):
         for front, rear, throttle, brake, test in [
-            (0.5, 1.4, 0, 0, "rear_arb"),
+            (0.5, 1.4, 0, 0, "repeat"),
             (0.4, 1.4, 180, 0, "power"),
             (1.4, 0.4, 0, 180, "entry"),
             (1.6, 1.15, 0, 0, "both"),
@@ -72,6 +73,7 @@ class DetectorTest(unittest.TestCase):
         frames = bend(0.5, 1.4)
         for f in frames:
             if f.timestamp_ms < 500:
+                f.tire_slip_angle = WheelData()
                 f.accel = 220
         self.assertEqual(analyze_telemetry(frames).corners[0]["test"], "lift")
         for f in frames:

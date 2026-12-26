@@ -7,6 +7,15 @@ from math import dist
 
 from src.telemetry.packet import TelemetryData
 
+from .attribution import assess_pair, check_return
+from .inputs import (
+    CONTEXT_MS,
+    MAX_INPUT_GAP_MS,
+    first_event,
+    input_profile,
+    speed_mismatch,
+)
+
 SPEED_MIN_MS = 5.0
 LATERAL_G_CORNER = 0.30
 BRAKE_THRESHOLD = 51
@@ -19,14 +28,15 @@ PHASES = ("brake", "coast", "power")
 
 # Test one change only. Values are exploratory game settings, not measurements.
 TESTS = {
-    "lift": "Ease off the throttle progressively before turn-in. Compare rear slip before altering the car.",
+    "baseline": "Leave the setup unchanged. Pin this pass and repeat with the same line, entry speed and controls.",
+    "release": "Try releasing the brake more progressively at the same entry speed. Keep the setup unchanged.",
+    "signal": "Check local speed channels and missing frames. Capture this corner again.",
+    "lift": "Try easing off the throttle progressively. Check rear slip with the same setup.",
     "travel": "Check travel near the limit on smooth pavement before changing an anti-roll bar.",
     "repeat": "Repeat the same bend at similar speed and line. Keep the setup unchanged.",
     "entry": "Try braking 5 m earlier. Keep the setup and turn-in point fixed.",
     "power": "Delay throttle pickup by 0.2 s. Repeat with the same gear and entry speed.",
     "both": "Try a 5 km/h slower entry. Both axles show high slip. Leave the setup alone.",
-    "front_arb": "If the push repeats on coast, try front ARB −1.0 game unit if adjustable. Hold all other settings.",
-    "rear_arb": "If the loose rear repeats on coast, try rear ARB −1.0 game unit if adjustable. Hold all other settings.",
     "unload": "Repeat without clipping kerbs or using the handbrake. Keep the setup unchanged.",
     "partial": "Record the full bend with a straight on either side before changing settings.",
 }
@@ -69,14 +79,14 @@ def _clean(frame: TelemetryData) -> bool:
     )
 
 
-def _summarize(group: list[TelemetryData], complete: bool) -> dict:
+def _summarize(group: list[TelemetryData], complete: bool, prior, edges) -> dict:
     """Weight intervals by game time. Do not give the last frame an invented duration."""
     start, end = group[0], group[-1]
     duration = end.timestamp_ms - start.timestamp_ms
     times = {p: {"front": 0, "rear": 0, "both": 0, "other": 0} for p in PHASES}
     front_sum = rear_sum = speed_sum = throttle_sum = brake_sum = 0.0
-    lift_ms = travel_ms = 0
-    last_throttle = None
+    travel_ms = 0
+    states = []
     for frame, following in pairwise(group):
         dt = following.timestamp_ms - frame.timestamp_ms
         front, rear = axle_slip(frame)
@@ -84,15 +94,7 @@ def _summarize(group: list[TelemetryData], complete: bool) -> dict:
         times[pedal(frame)][state] += dt
         throttle_sum += frame.accel * dt
         brake_sum += frame.brake * dt
-        if frame.accel >= 153:
-            last_throttle = frame.timestamp_ms
-        if (
-            last_throttle is not None
-            and frame.timestamp_ms - last_throttle <= 400
-            and frame.accel <= 25
-            and state == "rear"
-        ):
-            lift_ms += dt
+        states.append(state)
         if state in ("front", "rear") and any(
             v > 0.96 or v < 0.04 for v in frame.suspension_travel.to_dict().values()
         ):
@@ -104,29 +106,51 @@ def _summarize(group: list[TelemetryData], complete: bool) -> dict:
     lost = {key: sum(t[key] for t in times.values()) for key in ("front", "rear", "both")}
     bias = max(lost, key=lost.get)
     phase = max(PHASES, key=lambda p: times[p][bias])
-    clean = all(_clean(f) for f in group)
+    leading_axis = bias
+    suspect = sum(map(speed_mismatch, group)) >= len(group) * 0.2 or any(
+        b.timestamp_ms - a.timestamp_ms > MAX_INPUT_GAP_MS for a, b in pairwise(group)
+    )
+    clean = not suspect and all(_clean(f) for f in group + edges)
     if lost[bias] < max(MIN_EVENT_MS, 0.2 * duration):
         bias, phase = "none", None
     elif sum(ms >= max(MIN_EVENT_MS, 0.2 * duration) for ms in lost.values()) > 1:
         bias, phase = "mixed", None
+    profile, distance = input_profile(group, prior)
+    prior_state = _state(*axle_slip(prior[-1])) if prior else None
+    event = first_event(group, prior, states, leading_axis, distance, MIN_EVENT_MS, prior_state)
     if not complete:
         test = "partial"
+    elif suspect:
+        test = "signal"
     elif not clean:
         test = "unload"
+    elif not event or bias in ("none", "mixed"):
+        test = "repeat"
     elif bias == "both":
         test = "both"
-    elif bias in ("mixed", "none") or times[phase][bias] < MIN_EVENT_MS:
+    elif event["preexisting"]:
         test = "repeat"
-    elif phase == "brake":
+    elif event["brake_pct"] > 20:
         test = "entry"
-    elif phase == "power":
+    elif event["throttle_pct"] >= 30:
         test = "power"
-    elif bias == "rear" and lift_ms >= 150:
+    elif bias == "rear" and event["lift_ms"] is not None:
         test = "lift"
+    elif event["brake_release_ms"] is not None:
+        test = "release"
     elif travel_ms >= MIN_EVENT_MS:
         test = "travel"
+    elif (
+        event["context_ms"] < 300
+        or event["brake_pct"] > 5
+        or event["lift_ms"] is not None
+        or phase != "coast"
+        or times["brake"][bias] >= MIN_EVENT_MS
+        or times["power"][bias] >= MIN_EVENT_MS
+    ):
+        test = "repeat"
     else:
-        test = bias + "_arb"
+        test = "baseline"
 
     def point(f):
         return [round(f.position_x, 1), round(f.position_y, 1), round(f.position_z, 1)]
@@ -152,7 +176,8 @@ def _summarize(group: list[TelemetryData], complete: bool) -> dict:
         "entry_temp_c": round(start.tire_temp.avg(), 1)
         if min(start.tire_temp.to_dict().values()) > 0
         else None,
-        "lift_ms": lift_ms,
+        "profile": profile,
+        "event": event,
         "travel_limit_ms": travel_ms,
         "phase_ms": times,
         "loss_ms": lost,
@@ -184,12 +209,36 @@ def find_corners(frames: list[TelemetryData]) -> list[dict]:
                 and 0 < frames[start].timestamp_ms - frames[start - 1].timestamp_ms <= MAX_GAP_MS
                 and 0 < frames[i].timestamp_ms - prev.timestamp_ms <= MAX_GAP_MS
             )
-            result.append(_summarize(frames[start:i], bool(complete)))
+            prior = []
+            for j in range(start - 1, -1, -1):
+                f = frames[j]
+                if (
+                    not f.is_race_on
+                    or frames[start].timestamp_ms - f.timestamp_ms > CONTEXT_MS
+                    or not 0 < frames[j + 1].timestamp_ms - f.timestamp_ms <= MAX_INPUT_GAP_MS
+                ):
+                    break
+                prior.append(f)
+            prior.reverse()
+            # A short dip below the threshold must not turn a single interrupted
+            # maneuver into two independent clean tests.
+            edges = []
+            for indices, anchor in (
+                (range(start - 1, -1, -1), frames[start]),
+                (range(i, len(frames)), prev),
+            ):
+                for j in indices:
+                    if abs(frames[j].timestamp_ms - anchor.timestamp_ms) > MAX_INPUT_GAP_MS:
+                        break
+                    edges.append(frames[j])
+                    if _direction(frames[j]) == side:
+                        complete = False
+            result.append(_summarize(frames[start:i], bool(complete), prior, edges))
         start = i
     return result
 
 
-def compare_runs(a: dict, b: dict) -> dict:
+def compare_runs(a: dict, b: dict, intent: str = "unknown") -> dict:
     """Comparison of two selected segments. Deltas are B minus A, never a verdict."""
     x, y = a["corner"], b["corner"]
     reasons = []
@@ -201,12 +250,18 @@ def compare_runs(a: dict, b: dict) -> dict:
         reasons.append("car")
     if a["run_id"] == b["run_id"] and max(x["start_ms"], y["start_ms"]) <= min(x["end_ms"], y["end_ms"]):
         reasons.append("overlap")
+    elif a["run_id"] == b["run_id"] and x["start_ms"] > y["start_ms"]:
+        reasons.append("order")
     if not x["complete"] or not y["complete"]:
         reasons.append("partial")
     if not x["clean"] or not y["clean"]:
         reasons.append("disturbed")
+    vectors = [
+        [end - start for start, end in zip(c["path"][0], c["path"][-1], strict=True)] for c in (x, y)
+    ]
     if (
-        x["direction"] != y["direction"]
+        sum(u * v for u, v in zip(*vectors, strict=True)) <= 0
+        or x["direction"] != y["direction"]
         or any(dist(c["path"][0], c["path"][-1]) < 5 for c in (x, y))
         or any(dist(s, t) > 20 for s, t in zip(x["path"], y["path"], strict=True))
     ):
@@ -232,4 +287,21 @@ def compare_runs(a: dict, b: dict) -> dict:
         cautions.append("duration")
     if delta["exit_kmh"] < -2 and min(delta["front_pp"], delta["rear_pp"], delta["both_pp"]) < -5:
         cautions.append("slower_exit")
-    return {"comparable": True, "delta": delta, "cautions": cautions}
+    assessment = assess_pair(x, y, delta, cautions, intent)
+    return {"comparable": True, "delta": delta, "cautions": cautions, "attribution": assessment}
+
+
+def compare_experiment(a, b, intent="unknown", restored=None):
+    """Reject mismatched or overlapping runs even in the optional third arm."""
+    result = compare_runs(a, b, intent)
+    if not result["comparable"] or restored is None:
+        return result
+    if intent != "setup":
+        raise ValueError("A return to baseline requires a setup test")
+    aa = compare_runs(a, restored, "repeat")
+    ba = compare_runs(b, restored, "setup")
+    for other in (aa, ba):
+        if not other["comparable"]:
+            return {**other, "restored_mismatch": True}
+    result["return_check"] = check_return(a, b, restored, result, aa, ba)
+    return result

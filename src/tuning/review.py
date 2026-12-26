@@ -11,6 +11,7 @@ from src.telemetry.store import Window
 
 from .analyzer import HandlingReport, analyze_telemetry, build_structured_diagnosis
 from .corners import MAX_GAP_MS, SPEED_MIN_MS, axle_slip
+from .inputs import speed_mismatch
 
 
 def sample_packet(ms: int, variant: str = "a") -> bytes:
@@ -26,9 +27,14 @@ def sample_packet(ms: int, variant: str = "a") -> bytes:
     )
     speed = 39 - 15 * math.exp(-(((t - 3.9) / 1.6) ** 2)) - 11 * math.exp(-(((t - 10.2) / 1.4) ** 2))
     throttle = 0.86 if t < 1 or 5.4 <= t < 8 or t >= 10.6 else 0.12
-    brake = 0.65 if 1 <= t < 2.9 or 8 <= t < 9.6 else 0
+    # C shifts 300 ms of braking while preserving both whole-corner pedal averages.
+    braking = 1 <= t < 2.70
+    if variant == "c":
+        braking = 1 <= t < 2.4 or 2.85 <= t < 3.15
+    brake = 0.65 if braking or 8 <= t < 9.6 else 0
     throttle = 0 if brake else throttle
-    front = abs(lat) * (0.86 + (0.54 if 3.15 <= t < (4.9 if variant == "a" else 3.65) else 0))
+    slip_end = {"a": 4.9, "a2": 4.85}.get(variant, 3.65)
+    front = abs(lat) * (0.86 + (0.54 if 3.15 <= t < slip_end else 0))
     rear = abs(lat) * (0.66 + (1.05 if 10.6 <= t < 11.25 else 0))
     long_g = 0.48 * throttle - 1.18 * brake
     gear = 3 if speed < 30 else 4
@@ -63,8 +69,7 @@ def quality(frames: list[TelemetryData]) -> dict:
         if not f.is_race_on or f.speed_ms < SPEED_MIN_MS:
             continue
         moving += 1
-        norm = math.hypot(f.velocity_x, f.velocity_y, f.velocity_z)
-        if abs(norm - f.speed_ms) > max(1.0, 0.05 * f.speed_ms):
+        if speed_mismatch(f):
             mismatches += 1
     span = frames[-1].timestamp_ms - frames[0].timestamp_ms if frames else 0
     return {
@@ -118,9 +123,11 @@ def review(window: Window, *, structured=False, trace=False, sample=None) -> dic
         result["start_ms"] = frames[0].timestamp_ms
         result["end_ms"] = frames[-1].timestamp_ms
     if trace:
-        # A uniform subset including both endpoints. The detector uses all frames.
-        count = min(361, len(frames))
-        result["trace"] = [
-            frames[round(i * (len(frames) - 1) / max(1, count - 1))].to_dict() for i in range(count)
-        ]
+        # Reserve exact onset timestamps so the cursor and the evidence agree
+        # even on a thinned trace. The remaining samples cover the full window.
+        markers = {c["start_ms"] + c["event"]["offset_ms"] for c in report.corners if c.get("event")}
+        indices = {i for i, f in enumerate(frames) if f.timestamp_ms in markers}
+        count = len(frames) if len(frames) <= 361 else 361 - len(indices)
+        indices.update(round(i * (len(frames) - 1) / max(1, count - 1)) for i in range(count))
+        result["trace"] = [frames[i].to_dict() for i in sorted(indices)]
     return result

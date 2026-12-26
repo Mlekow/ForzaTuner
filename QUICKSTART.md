@@ -21,14 +21,29 @@
 ### 无需游戏的样例
 
 1. 选「样例 A」的 01 右弯。3.20 秒里，前轴主导的高侧滑累计 1.75 秒，占 54.7%。点击「固定为 A」。
-2. 切换「样例 B」的同一弯。前轴占比约 15.6%，相差 −39.1 个百分点，出弯速度差为 0。切换到 02 左弯应提示路线或方向不符。
-3. 样例验证曲线、诊断和差值计算。两段人为改变了侧滑输入，无法据此推断某个防倾杆数值的真实效果。样例不会注入 UDP、进入实测对照表或覆盖实测基准。
+2. 选「样例 C」。平均制动和平均油门都没变，前轴占比降到 15.6%。看对照图，制动有 0.30 秒挪到了稍后的位置。工具会指出输入差异，暂不评价调校。
+3. 选「复跑 A」。这次两趟都在相近位置、相近输入下出现前轴侧滑，可以试算一次前防倾杆调整。切换到 02 左弯应提示路线或方向不符。
+4. 选「样例 B」的第一个弯。前轴占比也降到 15.6%，操作更接近 A。点「固定 B，准备恢复 A」再选「复跑 A」。三趟占比为 54.7%、15.6%、53.1%，两次基准相差 1.6 个百分点，B 比两次基准的均值低 38.3 个百分点。出弯速度相同。点「结束复测」即可继续普通对照。
+
+这些数值由程序构造，用于验证分析路径，不能推断某个防倾杆数值的游戏效果。样例不会注入 UDP、进入实测对照表或覆盖实测基准。
+
+### 在实测时选对试验类型
+
+固定 A 后，保持同车型、升级、辅助和路况再跑。点击「复盘实测」，选择同一弯道，在「B 改了什么？」中选择实际操作。游戏不会报告你是否真的改过调校。不确定时保留「尚未说明」。
+
+| 选择 | 下一步 |
+| --- | --- |
+| 原设定复跑 | 检查侧滑出现的位置和两趟之间的波动。若输入、走线、胎温等接近，且同轴在轻油时重复侧滑，再考虑一项可回退的调整。 |
+| 只改操作 | 保持设定，只改变一个动作。看输入差异出现在侧滑之前、同一区间还是之后。较晚的动作可能是驾驶员的修正。 |
+| 只改调校 | 只动一个滑块，记下原值和新值。在两趟匹配后填写备注并固定 B。手动还原 A，复跑同一弯道，复盘并点击「已恢复 A，核对三趟」，再保存到调校库。 |
+
+浏览器在本地分别保留样例和实测的 A、待复测的 B 及其备注。清除基准也会结束待复测状态。明确保存的每项试验独立保存在 SQLite。旧版基准可以查看差值，重新采集后才能核对分段输入。
 
 ### 第一次接入 FH6 的核对清单
 
 - 选择同一辆车，在平直路面稳速行驶，并核对挡位、车速、转速、制动与方向。沿同一路线转一个已知方向的弯，对照左右标记。
 - 对照游戏内四轮温度和悬架行程。当前按社区实测采用华氏输入，应用统一显示摄氏度，176°F 对应 80°C。官方字段表未注明温标。核对不符时先保留 JSON 和游戏读数。
-- 分别收油、带刹、给油过弯。复盘窗口要包含弯前和弯后，避免连续漂移、撞击和故意压路肩。暂停后再查看也可以，最后一段会标为历史。
+- 分别收油、带刹、给油过弯。复盘窗口要包含弯前和弯后各至少半秒，避免连续漂移、撞击和故意压路肩。暂停后再查看也可以，最后一段会标为历史。
 - **先做 A/A**。设置不变，重复通过至少两次，了解正常的侧滑和出弯速度波动。改车之后尽量使用 A/B/A 的顺序，保持车、路线、天气、胎温、辅助和挡位一致。差异与自然波动相当时保留原设置。
 - 记录具体改动，例如「前防倾杆 30.0 → 29.0，干地，手动三挡」。核对两轴侧滑、踏板差异和出弯速度，再用几次干净圈速验证。单弯速度和全圈成绩分别记录。
 
@@ -38,6 +53,7 @@
 | --- | --- |
 | 带刹阶段前轴侧滑偏高 | 只提前刹车点，先验证入弯速度和带刹影响。 |
 | 大油门下后轴侧滑偏高 | 固定挡位和入弯速度，稍晚给油。 |
+| 松刹后不久出现侧滑 | 保持入弯速度，试着平缓松刹。 |
 | 急收油后后轴侧滑 | 试着平缓松油，核对车尾反应。 |
 | 无明显干扰、收油或轻油时反复单轴侧滑 | 确认手感与数据一致且防倾杆可调。试着只软化对应轴 1.0 个游戏单位。输入当前滑块值可查看目标。 |
 | 两轴同时滑、悬架靠近极限、路面干扰 | 先降一点入弯速度或换干净走线。悬架高压缩并不能单独证明已经触底。 |
@@ -52,7 +68,18 @@
 - 侧滑是归一化指标。每轴取两侧绝对值的平均值。两轴均超过 1 时单独统计。单轴超过 1 且高于另一轴的 1.3 倍时记为该轴主导。用相邻样本的时间差累计，至少 200 ms 且占弯道时间 20% 才提示倾向。规则没有消除驾驶风格、路面与轮胎差异，不能识别所有转向问题。
 - A/B 需要同来源、车型编号、级别、PI、驱动和方向。两段不能重叠，须完整且没有识别到的干扰。入弯速度差不超过较快一趟的 10%。起中终点的三维距离分别不超过 20 m，每段首尾至少相距 5 m。FH6 不发送赛道 ID，邻近路线仍可能误配。高侧滑占比差值以百分点表示，所有差值均为 B 减 A。
 - 油门或制动均值相差至少 10 个百分点、初始平均胎温差至少 10°C 或弯道时长相差超过 20% 时标注干扰。单轮平均温度达到 120°C 时只提示复核。每轮仅有一个温度，不能据此推断胎面内外温差或直接判断外倾角。
-- JSON 导出包含本次分析以及最多 361 帧抽样曲线，分析使用窗口全部原始帧。它不包含完整原始 UDP 流。固定的基准保存在当前浏览器。主动保存的调校和对照进入本地 `data/tunes.db` 的 `tunes` 与 `trials` 表。旧方案仍可查看，历史数据不会自动上传。MCP 客户端会接收其调用的工具结果。
+- JSON 导出包含本次分析以及最多 361 帧抽样曲线，分析使用窗口全部原始帧。它不包含完整原始 UDP 流。曲线保留检测到的持续侧滑起点。固定的基准保存在当前浏览器。主动保存的调校和对照进入本地 `data/tunes.db` 的 `tunes` 与 `trials` 表。旧方案仍可查看，历史数据不会自动上传。MCP 客户端会接收其调用的工具结果。
+
+### 归因检查如何工作
+
+以下阈值是本项目用来筛选试验的初值。这些规则尚未用真实 FH6 驾驶记录标定。路线判断只近似匹配，仍需在游戏内确认同一个弯和相近走线。
+
+- **单趟时序**　针对累计时间最长的侧滑类型，寻找连续至少 200 ms、至少 3 个采样区间的第一段。点击「定位持续侧滑」可查看起点原始帧。单次持续事件可以存在于未达到整弯 20% 提示阈值的记录中。若入弯前已经侧滑，真实起点可能更早。带刹或给油阶段按事件开始时判断。最多回看连续的 400 ms，制动从超过 20% 降至约 5% 以下、油门从至少 60% 降至约 10% 以下分别作为松刹和收油线索。
+- **信号质量**　单弯内车速核对失败的帧达到 20%，或相邻帧间隔超过 100 ms，无法参与对比。弯道边缘前后 100 ms 的路肩、手刹等也会阻止比较。短暂低于横向加速度门槛又恢复同向转弯的片段按不完整处理。
+- **位置与输入**　对车速按时间做梯形积分，把每趟弯内距离各分成 20 段。踏板和有符号转向按区间距离加权，挡位取区间中点。转向是控制输入，无法换算为车轮转角。任一段输入相差至少 30 个百分点，或连续两段同方向相差至少 15 个百分点，都会标出。挡位连续两段同向相差至少一挡也会提示。相对于两趟已知的侧滑起点判断先后。若变化介于两个起点之间，则单独标注。分段较粗，晚出现的差异可能属于修正动作。
+- **可以看差值，仍需复跑的情况**　每弯少于 20 个采样区间、一个区间覆盖超过 10% 距离、缺少胎温或入弯前连续 300 ms 输入时，无法判断。两趟入弯差至少 3 km/h、弯前最多 400 ms 内输入均值差至少 15 个百分点、弯长差超过较长一趟的 10%、五个等距位置任一点相隔超过 5 m，或前述踏板、胎温、时长明显不同，都暂缓归因。侧滑后才发生的修正也会降低可比性。
+- **试调门槛**　原设定重复通过，均在相同轴、低踏板输入下出现可复核的侧滑，没有松刹、急收油或行程极限等明显干扰。侧滑起点在弯内相对位置相差至多 10 个百分点，该轴占比差至多 10 个百分点，出弯差至多 2 km/h，才提供防倾杆试调值。
+- **还原核对**　A、B、A₂ 要两两匹配。同段驾驶中的时间必须有先后且不重叠。不同段的先后和设置由用户确认。以第一趟 A 的明确单轴问题为目标。两次 A 的目标轴、试验提示或位置明显不同，侧滑占比差超过 10 个百分点，或出弯差超过 2 km/h，提示基准变化。B 的占比需在两次 A 的范围之外，与两次 A 的差都至少达到 5 个百分点且不小于基准波动。若目标轴侧滑减少，同时另一轴或双轴增加至少 5 个百分点，或出弯慢了超过 2 km/h，会提示代价。即使三趟符合预期，也需要多组复测和圈速佐证。
 
 ## English · operations and integration
 
@@ -89,7 +116,9 @@ Resources include `telemetry://live`, `telemetry://summary` and `tuning://histor
 
 ### API migration and reproducibility
 
-- [Interactive API docs](http://127.0.0.1:8000/docs) include `GET /api/tune/review`, `POST /api/tune/compare` and `GET/POST /api/trials`. Demo variants are `?sample=a` and `?sample=b`. Compare accepts two objects named `a` and `b`, each with `car`, `run_id`, `demo` and a selected `corner`. Saving a pair also needs `change`. The server recomputes the comparison. Only use actual measured runs for the journal.
+- [Interactive API docs](http://127.0.0.1:8000/docs) include `GET /api/tune/review`, `POST /api/tune/compare` and `GET/POST /api/trials`. Demo variants are `?sample=a`, `b`, `c` and `a2`. Compare accepts two objects named `a` and `b`, each with `car`, `run_id`, `demo` and a selected `corner`. Saving a pair also needs `change`. The server recomputes the comparison. Only use actual measured runs for the journal.
+- Pass each original corner object including its `profile`, `event` and `test`. Optional `intent` values are `unknown` (default), `repeat`, `driver`, `setup`. For `setup`, supply an optional third pass named `restored`. Check `comparable` first, then read `return_check` if present, otherwise `attribution`. A raw delta can be valid even if the inputs differ. A return check compares three passes pairwise. Its status is a review prompt, never a causal estimate.
+- Timing uses the first sustained event on the leading axle or both axles. Control overlays use 20 bins of relative distance estimated by integrating speed. Approach, line, gear, temperature, entry speed and input changes can all block a setup conclusion. Stored history preserves the declared intent and per-pass evidence. Old references without profiles only support deltas. The former corner-level `lift_ms` overlap counter is replaced by `event.lift_ms`, the delay from throttle release to onset, or null when no qualifying release was seen.
 - This branch accepts the documented 324-byte FH6 packet. It drops unsupported 331/344-byte layouts. Temperatures are converted from the community-observed °F wire scale to °C. Wheel slip is normalized. Wear is null. Compression increases towards 1. Yaw rate uses the local Y axis. No fabricated degree or tire wear metrics.
 - Read `source` and `status` before interpreting any results. A disconnected last window is tagged `last_run`. The legacy heuristic score can be null for empty, short, suspect or incomplete evidence. It does not predict lap time. A pinned browser reference and the SQLite journal are separate. JSON trace values are downsampled for plotting.
 - The common two differential keys refer to the driven axle on FWD/RWD and the rear axle on AWD. Use the explicit front, rear and center fields for AWD. Keep game spring units on lb/in to avoid display-conversion ambiguity.
@@ -98,3 +127,5 @@ Resources include `telemetry://live`, `telemetry://summary` and `tuning://histor
 ### Evidence
 
 [Official FH6 Data Out](https://support.forza.net/hc/en-us/articles/51744149102611-Forza-Horizon-6-Data-Out-Documentation) defines the layout, localhost, measurement axes and normalized slip. [Captured offsets](https://github.com/Tautellini/ForzaTuningAdvisor/blob/main/Docs/forza-data-format.md) and [independent telemetry notes](https://github.com/ClickClickMedia/Forza-6-telemetry) informed temperature conversion and the speed cross-check. The [ForzaTune guide](https://forzatune.com/guide/the-fully-updated-forza-tuning-guide/) and [ForzaFire drivetrain guide](https://www.forzafire.com/guides/forza-horizon-6-drivetrain-tuning-guide) give different starting points. The project uses conservative starting estimates, with its own thresholds for detection and comparison. [Community discussion of metric spring conversion](https://www.forzafire.com/build/2020-audi-r8-v10-performance-13937) illustrates why the output stays in lb/in.
+
+[Reading telemetry](https://www.mccarbon-group.com/blogs/race-engineering/reading-telemetry-lap-time) informed the time and distance views. [From driver feedback to setup changes](https://www.mccarbon-group.com/blogs/race-engineering/driver-feedback-setup-changes) explains why repeating A can expose a moving baseline. Both use illustrative examples. The numeric filters here are project heuristics.

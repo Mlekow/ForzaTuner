@@ -233,7 +233,12 @@ async function reloadTrials() {
           a.corner.exit_kmh + ' → ' + b.corner.exit_kmh + speedUnit,
         ),
       );
-      showDeltas(body, item.evidence);
+      const intent = item.evidence.attribution?.intent;
+      if (intent)
+        body.append(
+          node('span', $('intent').querySelector('option[value="' + intent + '"]')?.textContent, 'tag'),
+        );
+      showEvidence(body, item.evidence, item.evidence);
       detail.append(label, body);
       container.append(detail);
     }

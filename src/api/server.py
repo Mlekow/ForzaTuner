@@ -27,7 +27,8 @@ from src.db.database import (
 from src.telemetry.listener import TelemetryListener
 from src.telemetry.store import HISTORY_SECONDS, Window, store
 from src.tuning.calculator import CarSpecs, calculate_full_tune
-from src.tuning.corners import compare_runs
+from src.tuning.corners import compare_experiment
+from src.tuning.inputs import BINS, CONTEXT_MS
 from src.tuning.review import review, sample_window, summary
 
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "frontend")
@@ -215,7 +216,7 @@ def diagnose(seconds: Seconds = 15):
 
 
 @app.get("/api/tune/review")
-def corner_review(seconds: Seconds = 15, sample: Literal["a", "b"] | None = None):
+def corner_review(seconds: Seconds = 15, sample: Literal["a", "b", "c", "a2"] | None = None):
     window = sample_window(sample) if sample else store.snapshot(seconds)
     return review(window, trace=True, sample=sample)
 
@@ -237,6 +238,43 @@ class LossTimes(BaseModel):
 Point = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
 
 
+Pedal = Annotated[FiniteFloat, Field(ge=0, le=100)]
+Steer = Annotated[FiniteFloat, Field(ge=-100, le=100)]
+Gear = Annotated[int, Field(ge=0, le=255)]
+Delay = Annotated[int, Field(ge=0, le=CONTEXT_MS)]
+
+
+class Approach(BaseModel):
+    brake: Pedal
+    throttle: Pedal
+    steer: Steer
+
+
+class InputProfile(BaseModel):
+    approach: Approach | None = None
+    length_m: FiniteFloat = Field(gt=0)
+    resolved: bool
+    points: list[Point] = Field(min_length=5, max_length=5)
+    brake: list[Pedal] = Field(min_length=BINS, max_length=BINS)
+    throttle: list[Pedal] = Field(min_length=BINS, max_length=BINS)
+    steer: list[Steer] = Field(min_length=BINS, max_length=BINS)
+    gear: list[Gear] = Field(min_length=BINS, max_length=BINS)
+
+
+class SlipEvent(BaseModel):
+    axis: Literal["front", "rear", "both"]
+    offset_ms: int = Field(ge=0)
+    distance_pct: Pedal
+    brake_pct: Pedal
+    throttle_pct: Pedal
+    steer_pct: Steer
+    gear: Gear
+    context_ms: Delay
+    preexisting: bool
+    brake_release_ms: Delay | None
+    lift_ms: Delay | None
+
+
 class Corner(BaseModel):
     start_ms: int
     end_ms: int
@@ -252,6 +290,10 @@ class Corner(BaseModel):
     throttle_pct: FiniteFloat | None = Field(default=None, ge=0, le=100)
     brake_pct: FiniteFloat | None = Field(default=None, ge=0, le=100)
     entry_temp_c: FiniteFloat | None = None
+    # Optional so old pins still support raw deltas. Missing inputs block attribution.
+    profile: InputProfile | None = None
+    event: SlipEvent | None = None
+    test: str | None = Field(default=None, max_length=32)
 
     @model_validator(mode="after")
     def valid_timing(self):
@@ -260,6 +302,8 @@ class Corner(BaseModel):
             or sum(self.loss_ms.model_dump().values()) > self.duration_ms
         ):
             raise ValueError("Inconsistent corner duration")
+        if self.event and self.event.offset_ms >= self.duration_ms:
+            raise ValueError("Slip event outside corner")
         return self
 
 
@@ -270,27 +314,45 @@ class Run(BaseModel):
     corner: Corner
 
 
-@app.post("/api/tune/compare")
-async def compare(a: Run, b: Run):
-    return compare_runs(a.model_dump(by_alias=True), b.model_dump(by_alias=True))
-
-
-class TrialInput(BaseModel):
+class Experiment(BaseModel):
     a: Run
     b: Run
+    intent: Literal["unknown", "repeat", "driver", "setup"] = "unknown"
+    restored: Run | None = None
+
+    @model_validator(mode="after")
+    def check_order(self):
+        if self.restored and self.intent != "setup":
+            raise ValueError("A return to baseline requires a setup test")
+        return self
+
+    def runs(self):
+        fields = {"a", "b", "intent"}
+        if self.restored:
+            fields.add("restored")
+        return self.model_dump(by_alias=True, include=fields)
+
+
+@app.post("/api/tune/compare")
+async def compare(experiment: Experiment):
+    return compare_experiment(**experiment.runs())
+
+
+class TrialInput(Experiment):
     change: str = Field(min_length=1, max_length=300)
 
 
 @app.post("/api/trials", status_code=201)
 async def add_trial(trial: TrialInput):
-    a, b = (run.model_dump(by_alias=True) for run in (trial.a, trial.b))
-    if any(r["demo"] or r["run_id"].startswith("sample-") for r in (a, b)):
-        raise HTTPException(422, "Do not save synthetic examples to driving history.")
-    comparison = compare_runs(a, b)
+    runs = trial.runs()
+    for key in ("a", "b", "restored"):
+        if key in runs and (runs[key]["demo"] or runs[key]["run_id"].startswith("sample-")):
+            raise HTTPException(422, "Do not save synthetic examples to driving history.")
+    comparison = compare_experiment(**runs)
     if not trial.change.strip() or not comparison["comparable"]:
         raise HTTPException(422, "A comparable pair and a change note are required.")
-    evidence = {"a": a, "b": b, **comparison}
-    trial_id = await save_trial(a["car"]["ordinal"], trial.change.strip(), evidence)
+    evidence = {**runs, **comparison}
+    trial_id = await save_trial(trial.a.car.ordinal, trial.change.strip(), evidence)
     return {"id": trial_id}
 
 
