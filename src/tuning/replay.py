@@ -183,17 +183,14 @@ class Replay:
             "matching": matching,
         }
 
-    def clip(self, segment: int, offset_ms: int, duration_ms: int) -> dict:
-        if not 0 <= segment < len(self.segments):
-            raise ValueError("No such driving segment")
+    def iter_frames(self, segment: int, begin: int, end: int):
+        """Yield original arrival times and unthinned frames in one segment (game ms)."""
         s = self.segments[segment]
-        begin = s.start_ms + offset_ms
-        if not s.start_ms <= begin <= s.end_ms or not 1 <= duration_ms <= CLIP_MS:
-            raise ValueError("Invalid replay window")
-        end = min(begin + duration_ms, s.end_ms)
+        begin = max(begin, s.start_ms)
+        if begin > min(end, s.end_ms):
+            return
         cursor = bisect_right(s.anchors, begin, key=lambda a: a[0]) - 1
         first_ns = s.anchors[cursor][1]
-        frames, times = [], []
         last = s.anchors[cursor][0] - 1
         for ns, raw in self.recorder.iter_packets(self.id, first_ns, s.last_ns):
             f = parse_packet(raw)
@@ -203,8 +200,20 @@ class Replay:
             if last > end:
                 break
             if last >= begin:
-                frames.append(f)
-                times.append(ns)
+                yield ns, f
+
+    def clip(self, segment: int, offset_ms: int, duration_ms: int) -> dict:
+        if not 0 <= segment < len(self.segments):
+            raise ValueError("No such driving segment")
+        s = self.segments[segment]
+        begin = s.start_ms + offset_ms
+        if not s.start_ms <= begin <= s.end_ms or not 1 <= duration_ms <= CLIP_MS:
+            raise ValueError("Invalid replay window")
+        end = min(begin + duration_ms, s.end_ms)
+        frames, times = [], []
+        for ns, f in self.iter_frames(segment, begin, end):
+            frames.append(f)
+            times.append(ns)
         if not frames:
             raise ValueError("No driving frames in this interval")
         data = review(Window(frames, s.run_id, False, 0, s.recorded_us), trace=True, full_trace=True)

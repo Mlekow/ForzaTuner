@@ -78,13 +78,20 @@ def turn_direction(frame: TelemetryData) -> int:
     return 1 if g >= LATERAL_G_CORNER else -1 if g <= -LATERAL_G_CORNER else 0
 
 
+def interference(frame: TelemetryData):
+    """Signals that disqualify a pass. A collision proxy cannot prove a collision."""
+    if frame.hand_brake > 0:
+        yield "handbrake"
+    if frame.smashable_vel_diff > 0.5:
+        yield "impact"
+    if any(frame.wheel_on_rumble_strip.to_dict().values()):
+        yield "kerb"
+    if any(frame.wheel_in_puddle.to_dict().values()):
+        yield "puddle"
+
+
 def _clean(frame: TelemetryData) -> bool:
-    return not (
-        frame.hand_brake > 0
-        or frame.smashable_vel_diff > 0.5
-        or any(frame.wheel_on_rumble_strip.to_dict().values())
-        or any(frame.wheel_in_puddle.to_dict().values())
-    )
+    return not any(interference(frame))
 
 
 def _summarize(group: list[TelemetryData], complete: bool, prior, edges) -> dict:
