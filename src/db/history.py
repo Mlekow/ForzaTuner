@@ -9,7 +9,7 @@ from src.tuning.recommendations import rank
 from .baselines import vehicle_key
 
 
-def busy(db, vehicle, stamps, *, excluding=None):
+def busy(db, vehicle, stamps, *, excluding=None, combo_id=None):
     # Caller holds BEGIN IMMEDIATE. A stamp includes both measured values and
     # the original game's clock. Renaming a capture cannot create a new vote.
     marks = ",".join("(?)" for _ in stamps)
@@ -23,8 +23,12 @@ def busy(db, vehicle, stamps, *, excluding=None):
            UNION ALL
            SELECT 1 FROM guided_sources s JOIN guided_batches b USING(recording)
            WHERE b.vehicle=? AND b.state='active' AND b.recording!=? AND s.stamp IN evidence
+           UNION ALL
+           SELECT 1 FROM combo_sources s JOIN combo_batches b USING(recording)
+           JOIN combo_plans p USING(recording) WHERE p.vehicle=? AND b.enabled=1 AND b.stale=0
+           AND b.recording!=? AND s.stamp IN evidence
            LIMIT 1""",
-            (*stamps, vehicle, vehicle, excluding or ""),
+            (*stamps, vehicle, vehicle, excluding or "", vehicle, combo_id or ""),
         ).fetchone()
     )
 

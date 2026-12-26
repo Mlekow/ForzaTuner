@@ -10,7 +10,8 @@ from pydantic import Field
 
 from src.api import recordings as rec
 from src.api.validation import Plan, StrictRequest
-from src.db import aa, baselines, history
+from src.db import aa, baselines, combos, history
+from src.tuning import combinations, combo_context, factorial
 from src.tuning.effects import ARMS, fingerprint
 from src.tuning.laps import scan_laps
 from src.tuning.matching import geometry_match
@@ -199,7 +200,83 @@ def _history(car, profile):
         return list(history.active_evidence(db, car, profile))
 
 
-def _review(replay, request):
+def _same_profile(entries, profile):
+    checked = {}
+    for entry in entries:
+        for v in entry["visits"]:
+            if not v["run"]:
+                continue
+            run = v["run"]
+            rid = run["run_id"]
+            if rid not in checked:
+                checked[rid] = baselines.lookup(rid, run["car"])
+            c = run["corner"]
+            hit = checked[rid].get((c["start_ms"], c["end_ms"]))
+            if hit and hit.get("label") not in (None, profile):
+                return False
+    return True
+
+
+def _combo_report(report, replay, template, refs, entries):
+    # A manually selected section cannot establish the identity or the
+    # absence of costs on the rest of a circuit.
+    if not template:
+        return {"selected": None, "plans": [], "baseline": None, "history": []}
+    control = factorial.prepare(entries)
+    route = combo_context.context(template, refs, control, entries)
+    profile = report["profile"]
+    if replay.info.get("profile") != profile or not _same_profile(entries, profile):
+        control["reasons"].append("profile_mismatch")
+    if not combo_context.same_route(route, route):
+        control["reasons"].append("lap_data")
+    lap_id = report["lap"]["id"]
+    if any(pair["no"] == lap_id // 2 + 1 for pair in control["rejected_pairs"]):
+        control["reasons"].append("controls")
+    control["ready"] = not control["reasons"]
+    active = []
+    journal = []
+    stale = []
+    for row in combos.batches(rec.recorder, report["car"], profile):
+        if not combo_context.same_route(route, row["route"]):
+            continue
+        if row["enabled"]:
+            active.append(row)
+        elif row["stale"] and not row["excluded"]:
+            stale.append(row["settings"])
+        journal.append(
+            {
+                **{
+                    k: row[k]
+                    for k in ("id", "started_at", "settings", "enabled", "excluded", "stale", "check")
+                },
+                **{k: row["result"][k] for k in ("eligible", "delta_ms", "risks", "costs")},
+            }
+        )
+    result = combinations.recommend(report, active, noise_ms=control["noise_ms"])
+
+    # An invalidated combination must not resurface as a fresh proposal from
+    # its single sliders. The user may explicitly exclude a mistaken batch.
+    def doses(settings):
+        return {(s["parameter"], s["before"], s["after"]) for s in settings}
+
+    missing = [doses(settings) for settings in stale]
+    for plan in result["plans"]:
+        key = doses(plan["settings"])
+        if not control["ready"]:
+            plan["blockers"].append("baseline")
+        elif not combo_context.baseline_exposed(entries, control, plan["settings"]):
+            plan["blockers"].append("unengaged")
+        if any(old <= key or key <= old for old in missing):
+            plan["blockers"].append("stale")
+        if plan["blockers"]:
+            plan.update(forecast=None, action="restore" if plan["action"] == "restore" else "hold")
+    result["selected"] = next(
+        (i for i, p in enumerate(result["plans"]) if p["action"] in ("probe", "confirm")), None
+    )
+    return {**result, "baseline": control, "history": journal}
+
+
+def _review(replay, request, *, experiment=None):
     if not request.confirmed or not rec.capture_quality(replay)[0]:
         raise RuntimeError("Require an intact reference and confirmed conditions")
     profile = baselines.status()["label"]
@@ -213,6 +290,7 @@ def _review(replay, request):
     template, indices = _select(replay, request)
     refs = _references(replay, indices, notes(replay.id), profile)
     car = refs[0]["car"]
+    version = combos.revision(car, profile)
     skip = {fingerprint(r["corner"]) for r in refs}
     matching = [[] for _ in refs]
     thresholds = [5] * len(refs)
@@ -269,14 +347,7 @@ def _review(replay, request):
         score_track(corners, batches, timed=True) if template else score_track(corners, sections=batches)
     )
     path = template["path"] if template else _path(replay, indices)
-    # Do not hold a long SQLite transaction or prevent label edits while decoding.
-    if (
-        profile != baselines.status()["label"]
-        or records != _history(car, profile)
-        or any(aa.labels(rid) != old for rid, old in labels.items())
-    ):
-        raise RuntimeError("Evidence changed. Refresh the track report")
-    return {
+    report = {
         "schema": "forzatuner-track-v1",
         "recording_id": replay.id,
         "car": car,
@@ -287,6 +358,19 @@ def _review(replay, request):
         "issues": issues,
         **result,
     }
+    entries = baseline(replay.id, True)[1] if template else []
+    report["combo"] = _combo_report(report, replay, template, refs, entries)
+    if experiment is not None:
+        experiment.update(entries=entries, version=version, labels=notes(replay.id))
+    # Do not hold a long SQLite transaction or prevent label edits while decoding.
+    if (
+        version != combos.revision(car, profile)
+        or profile != baselines.status()["label"]
+        or records != _history(car, profile)
+        or any(aa.labels(rid) != old for rid, old in labels.items())
+    ):
+        raise RuntimeError("Evidence changed. Refresh the track report")
+    return report
 
 
 @router.post("/{recording_id}/track")

@@ -119,6 +119,9 @@ class _Lap:
         self.guard_ns = guard_ns
         self.reasons = set(reasons)
         self.path = _Path(line)
+        self.gears = set()
+        self.max_brake = self.max_throttle = 0
+        self.min_throttle = 255
         self.path.add(_point(start), prev)
         self.expected = self.actual = 0.0
         self.sample_ms = start.timestamp_ms
@@ -126,6 +129,13 @@ class _Lap:
 
     def add(self, prev, frame, boundary):
         expected, actual = _step(prev, frame, self.reasons)
+        # Count opportunities in the interval just driven. The sample past
+        # the finish belongs to the following lap.
+        if 1 <= prev.gear <= 10:
+            self.gears.add(prev.gear)
+        self.max_brake = max(self.max_brake, prev.brake)
+        self.max_throttle = max(self.max_throttle, prev.accel)
+        self.min_throttle = min(self.min_throttle, prev.accel)
         self.expected += expected
         self.actual += actual
         # Check sustained position freezes as well as isolated jumps. A long
@@ -179,6 +189,10 @@ class _Lap:
             "controls": controls,
             "length_m": round(self.path.length, 2),
             "indices": bends,
+            "gears": sorted(self.gears),
+            "brake_max": self.max_brake,
+            "throttle_max": self.max_throttle,
+            "throttle_min": self.min_throttle,
         }
 
 

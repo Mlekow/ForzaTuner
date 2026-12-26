@@ -31,9 +31,10 @@ function showLearning(data, applied) {
   const changed = learning && learning.label !== label;
   learning = data;
   if (applied || changed) window.guidedUI?.invalidate();
+  if (changed) window.comboUI?.refresh();
   $('learn-state').className = enabled && !data.validation_frozen ? 'learning-on' : '';
   $('learn-state').textContent = data.validation_frozen
-    ? tr('A/B/A · 暂停学习', 'A/B/A · Paused')
+    ? tr('验证中 · 暂停学习', 'Validation · Paused')
     : enabled
       ? tr('自动学习', 'Auto learning')
       : tr('已暂停', 'Paused');

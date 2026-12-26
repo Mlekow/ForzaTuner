@@ -15,22 +15,24 @@
     <link rel="stylesheet" href="/static/css/validation.css?v=12" />
     <link rel="stylesheet" href="/static/css/guided.css?v=13" />
     <link rel="stylesheet" href="/static/css/track.css?v=14" />
+    <link rel="stylesheet" href="/static/css/combo.css?v=15" />
     <script defer src="/static/js/i18n.js?v=7"></script>
     <script defer src="/static/js/websocket.js?v=7"></script>
     <script defer src="/static/js/charts.js?v=10"></script>
     <script defer src="/static/js/dashboard.js?v=10"></script>
     <script defer src="/static/js/input-chart.js?v=10"></script>
     <script defer src="/static/js/motion.js?v=10"></script>
-    <script defer src="/static/js/learning.js?v=13"></script>
+    <script defer src="/static/js/learning.js?v=15"></script>
     <script defer src="/static/js/review.js?v=10"></script>
     <script defer src="/static/js/effects.js?v=13"></script>
     <script defer src="/static/js/guided.js?v=14"></script>
     <script defer src="/static/js/experiment.js?v=13"></script>
     <script defer src="/static/js/calculator.js?v=13"></script>
-    <script defer src="/static/js/recordings.js?v=14"></script>
+    <script defer src="/static/js/recordings.js?v=15"></script>
     <script defer src="/static/js/aa.js?v=14"></script>
-    <script defer src="/static/js/validation.js?v=13"></script>
-    <script defer src="/static/js/track.js?v=14"></script>
+    <script defer src="/static/js/validation.js?v=15"></script>
+    <script defer src="/static/js/track.js?v=15"></script>
+    <script defer src="/static/js/combo.js?v=15"></script>
   </head>
   <body>
     <header>
@@ -135,6 +137,7 @@
             </p>
             <p id="aba-live-error" role="status"></p>
           </section>
+          <section id="combo-live" class="combo" aria-live="polite" hidden></section>
           <div id="rec-panel" hidden>
             <div class="rec-picker">
               <label
@@ -177,12 +180,30 @@
               </div>
               <p id="rec-note" class="fine"></p>
             </div>
+            <section id="combo" class="combo" aria-labelledby="combo-title" hidden>
+              <div class="aa-head">
+                <h2 id="combo-title" data-en="Combination test">组合试验复核</h2>
+                <button id="combo-export" class="small" disabled data-en="Export local JSON">
+                  导出本地 JSON
+                </button>
+                <button id="combo-retry" class="small" data-en="Recheck">重新核对</button>
+              </div>
+              <p id="combo-state" role="status"></p>
+              <div id="combo-result"></div>
+              <label class="rec-filter aa-confirm">
+                <input id="combo-confirm" type="checkbox" disabled />
+                <span
+                  data-en="I checked every lap, reading, baseline return and driving condition, including incidents and rewinds. Include this batch if it passes."
+                  >已核对全部圈次、实值、原值还原和驾驶条件，确认没有碰撞、倒带或其他干扰。合格后将此批纳入组合历史。</span
+                >
+              </label>
+            </section>
             <section id="track" hidden>
               <details id="track-panel">
                 <summary>
                   <strong data-en="Track and multi-corner analysis">整圈与多弯分析</strong>
-                  <span class="fine" data-en="Compare the same change across corners and check lap times"
-                    >查看同一改法在各弯的收益、代价与整圈用时</span
+                  <span class="fine" data-en="Check per-corner gains, lap times and slider combinations"
+                    >查看各弯收益、整圈用时与多参数组合</span
                   >
                 </summary>
                 <p

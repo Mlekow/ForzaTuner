@@ -1,0 +1,206 @@
+.combo {
+  margin-block: 14px;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.combo h2 {
+  font-size: 16px;
+}
+.combo h3 {
+  font-size: 14px;
+  margin: 14px 0 6px;
+}
+.combo .aa-head + .aa-head,
+.combo .aa-head:not(:first-child),
+.combo summary,
+.combo p,
+.combo .combo-prefill,
+.combo form button.primary {
+  margin-top: 8px;
+}
+.combo .caution,
+.combo [data-verdict='hold'],
+.combo [data-verdict='mixed'],
+.combo [data-verdict='unclear'] {
+  color: var(--accent);
+}
+.combo [data-verdict='active'],
+.combo [data-verdict='confirm'],
+.combo [data-verdict='synergy'] {
+  color: var(--green);
+}
+.combo [data-verdict='probe'],
+.combo summary,
+.combo .combo-settings b,
+.combo .combo-steps span[aria-current] {
+  color: var(--blue);
+}
+.combo [data-verdict='invalid'],
+.combo [data-verdict='antagonism'],
+.combo [data-verdict='restore'] {
+  color: var(--red);
+}
+.combo .aa-cards strong {
+  font: 600 18px var(--mono);
+}
+.combo summary {
+  cursor: pointer;
+}
+.combo p:empty {
+  display: none;
+}
+.combo .aa-scroll {
+  max-height: 360px;
+}
+#combo-live,
+#combo-plan,
+.combo-focus {
+  background: var(--bg);
+  border-left: 3px solid var(--blue);
+  border-radius: 7px;
+}
+#combo-live {
+  margin: 0 14px 12px;
+}
+.combo-focus,
+#combo-plan {
+  margin-top: 12px;
+  padding: 12px;
+}
+.combo-log {
+  border-top: 1px solid var(--edge);
+  padding: 10px 0;
+  margin-top: 10px;
+}
+.combo .combo-settings,
+.combo-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 24px;
+  margin-top: 8px;
+}
+.combo-steps {
+  gap: 5px;
+}
+.combo-steps span {
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font: 600 13px var(--mono);
+  color: var(--sub);
+  padding: 6px 9px;
+}
+.combo-steps span[aria-current] {
+  border-color: currentColor;
+  background: var(--well);
+}
+.combo .combo-settings .aa-head {
+  font-size: 13px;
+  margin-top: 0;
+  gap: 6px;
+}
+.combo button {
+  white-space: normal;
+  height: auto;
+  min-height: 30px;
+  max-width: 100%;
+  padding-block: 5px;
+}
+.combo button.primary {
+  min-height: 38px;
+}
+.combo button[aria-pressed='true'] {
+  color: var(--blue);
+  border-color: currentColor;
+}
+.combo button.combo-prefill {
+  background: var(--blue);
+  color: var(--on);
+}
+#combo-matrix button {
+  width: clamp(145px, 35vw, 360px);
+  text-align: left;
+  justify-content: flex-start;
+}
+.combo .combo-fields {
+  display: grid;
+  gap: 6px 12px;
+  grid-template-columns: minmax(180px, 2fr) repeat(2, minmax(110px, 1fr));
+  align-items: end;
+  margin-top: 12px;
+}
+.combo .combo-fields > span {
+  grid-column: 1 / -1;
+}
+.combo .combo-fields label {
+  color: var(--sub);
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.combo .combo-fields :is(input, select) {
+  width: 100%;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+.combo .combo-fields :disabled,
+.combo .combo-fields [readonly] {
+  opacity: 1;
+  color: var(--sub);
+}
+.combo .combo-fields label.combo-change {
+  color: var(--blue);
+}
+.combo .combo-fields label.combo-change input {
+  border-color: var(--blue);
+}
+#combo table {
+  width: 100%;
+  border-spacing: 0;
+  white-space: nowrap;
+  font-size: 13px;
+}
+#combo table :is(td, th) {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--edge);
+}
+#combo table th {
+  position: sticky;
+  top: 0;
+  background: var(--well);
+  z-index: 1;
+}
+#combo table tr > :first-child,
+#combo-matrix tr > :first-child {
+  position: sticky;
+  left: 0;
+  background: var(--panel);
+}
+#combo table th:first-child {
+  z-index: 2;
+}
+@media (max-width: 760px) {
+  .combo,
+  #combo-plan,
+  .combo-focus {
+    padding: 10px;
+  }
+  #combo-live {
+    margin-inline: 8px;
+  }
+  .combo .combo-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .combo .combo-fields > :first-child,
+  #combo-advance .combo-fields > label {
+    grid-column: 1 / -1;
+  }
+  .combo .combo-fields :is(input, select) {
+    padding-inline: 7px;
+  }
+}
