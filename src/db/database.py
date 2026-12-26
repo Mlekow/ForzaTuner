@@ -1,11 +1,14 @@
 """
 SQLite Adjustment history database
 """
+
 from __future__ import annotations
+
 import json
-import aiosqlite
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
+
+import aiosqlite
 
 DB_PATH = Path(__file__).parent.parent.parent / "data" / "tunes.db"
 
@@ -25,6 +28,15 @@ async def init_db() -> None:
                 tune_json   TEXT NOT NULL,
                 specs_json  TEXT NOT NULL DEFAULT '{}',
                 notes       TEXT NOT NULL DEFAULT '',
+                created_at  TEXT NOT NULL
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS trials (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                car_ordinal INTEGER NOT NULL,
+                change_note TEXT NOT NULL,
+                evidence    TEXT NOT NULL,
                 created_at  TEXT NOT NULL
             )
         """)
@@ -70,25 +82,44 @@ async def list_tunes(car_name: str | None = None) -> list[dict]:
                 (f"%{car_name}%",),
             )
         else:
-            rows = await db.execute_fetchall(
-                "SELECT * FROM tunes ORDER BY created_at DESC LIMIT 50"
-            )
+            rows = await db.execute_fetchall("SELECT * FROM tunes ORDER BY created_at DESC LIMIT 50")
         return [dict(r) for r in rows]
 
 
 async def get_tune(tune_id: int) -> dict | None:
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
-        rows = await db.execute_fetchall(
-            "SELECT * FROM tunes WHERE id = ?", (tune_id,)
-        )
+        rows = await db.execute_fetchall("SELECT * FROM tunes WHERE id = ?", (tune_id,))
         return dict(rows[0]) if rows else None
 
 
 async def delete_tune(tune_id: int) -> bool:
     async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute(
-            "DELETE FROM tunes WHERE id = ?", (tune_id,)
-        )
+        cursor = await db.execute("DELETE FROM tunes WHERE id = ?", (tune_id,))
         await db.commit()
         return cursor.rowcount > 0
+
+
+async def save_trial(ordinal: int, change: str, evidence: dict) -> int:
+    async with aiosqlite.connect(DB_PATH) as db:
+        row = await db.execute(
+            "INSERT INTO trials(car_ordinal,change_note,evidence,created_at) VALUES (?,?,?,?)",
+            (
+                ordinal,
+                change,
+                json.dumps(evidence, ensure_ascii=False),
+                datetime.now().astimezone().isoformat(),
+            ),
+        )
+        await db.commit()
+        return row.lastrowid
+
+
+async def list_trials(car_ordinal: int | None = None, limit: int = 20) -> list[dict]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        rows = await db.execute_fetchall(
+            "SELECT * FROM trials WHERE (? IS NULL OR car_ordinal=?) ORDER BY id DESC LIMIT ?",
+            (car_ordinal, car_ordinal, limit),
+        )
+        return [dict(row, evidence=json.loads(row["evidence"])) for row in rows]

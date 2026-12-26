@@ -1,217 +1,261 @@
-/**
- * ForzaTuner - Professional Telemetry Dashboard Logic (MoTeC Style)
- */
-
-const $ = (s) => document.querySelector(s);
-function fmt(val, digits = 0) { return (val == null || isNaN(val)) ? '--' : Number(val).toFixed(digits); }
-
-// CSS Variable helper
-function getCssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-
-// ── Chart.js Setup ──
-Chart.defaults.font.family = "'JetBrains Mono', monospace";
-Chart.defaults.animation = false; // Max performance for 20Hz telemetry
-Chart.defaults.elements.point.radius = 0; // Hide points on line charts
-
-const MAX_POINTS = 200; // 10 seconds at 20Hz
-let timeSeries = [];
-let speedTrace = [];
-let rpmTrace = [];
-let throttleTrace = [];
-let brakeTrace = [];
-let ggTrace = []; // [{x, y}]
-
-// Charts References
-let chartSpeed, chartPedals, chartGG;
-
-function initCharts() {
-  const cSpeed = getCssVar('--trace-speed') || '#38BDF8';
-  const cRpm = getCssVar('--trace-rpm') || '#F87171';
-  const cThr = getCssVar('--trace-throttle') || '#34D399';
-  const cBrk = getCssVar('--trace-brake') || '#F43F5E';
-  
-  const textColor = getCssVar('--text-muted') || '#718096';
-  const gridColor = getCssVar('--border') || '#2D3748';
-  
-  Chart.defaults.color = textColor;
-  Chart.defaults.scale.grid.color = gridColor;
-
-  // Speed & RPM Chart
-  const ctxSpeed = document.getElementById('chart-speed').getContext('2d');
-  chartSpeed = new Chart(ctxSpeed, {
-    type: 'line',
-    data: {
-      labels: timeSeries,
-      datasets: [
-        { label: 'Speed (km/h)', data: speedTrace, borderColor: cSpeed, yAxisID: 'ySpeed', borderWidth: 2 },
-        { label: 'RPM', data: rpmTrace, borderColor: cRpm, yAxisID: 'yRpm', borderWidth: 1, borderDash: [2, 2] }
-      ]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
-      plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 12 } } },
-      scales: {
-        x: { display: false }, // Hide time axis for clean look
-        ySpeed: { type: 'linear', position: 'left', min: 0, max: 400 },
-        yRpm: { type: 'linear', position: 'right', min: 0, max: 10000, grid: { drawOnChartArea: false } }
-      }
-    }
+const fmt = (v, n = 0) => (v == null ? '—' : v.toFixed(n));
+const sec = (ms) => (ms / 1000).toFixed(2) + ' s';
+const signed = (n, d = 1) => (n > 0 ? '+' : '') + n.toFixed(d);
+const speedUnit = ' km/h';
+const percentage = (value, max) => Math.min(100, Math.max(0, (value / max) * 100)) + '%';
+let noticeTimer;
+function notify(text) {
+  $('notice').textContent = text;
+  $('notice').hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => {
+    $('notice').hidden = true;
+  }, 4000);
+}
+async function api(url, body) {
+  const res = await fetch(url, {
+    ...(body
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      : {}),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
   });
-
-  // Pedals Chart
-  const ctxPedals = document.getElementById('chart-pedals').getContext('2d');
-  chartPedals = new Chart(ctxPedals, {
-    type: 'line',
-    data: {
-      labels: timeSeries,
-      datasets: [
-        { label: 'Throttle %', data: throttleTrace, borderColor: cThr, backgroundColor: cThr + '40', fill: true, borderWidth: 1, stepped: true },
-        { label: 'Brake %', data: brakeTrace, borderColor: cBrk, backgroundColor: cBrk + '40', fill: true, borderWidth: 1, stepped: true }
-      ]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 12 } } },
-      scales: {
-        x: { display: false },
-        y: { min: 0, max: 100, ticks: { stepSize: 25 } }
-      }
-    }
-  });
-
-  // Friction Circle (G-G Scatter)
-  const ctxGG = document.getElementById('chart-gg').getContext('2d');
-  chartGG = new Chart(ctxGG, {
-    type: 'scatter',
-    data: {
-      datasets: [{
-        label: 'G-Force',
-        data: ggTrace,
-        backgroundColor: cSpeed,
-        pointRadius: (ctx) => {
-          // Make the newest point largest
-          if (ctx.dataIndex === ggTrace.length - 1) return 6;
-          return 2;
-        },
-        pointBackgroundColor: (ctx) => {
-          if (ctx.dataIndex === ggTrace.length - 1) return cThr; // Current is green
-          return cSpeed + '80'; // Trail is blue
-        }
-      }]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { min: -2, max: 2, title: { display: true, text: 'Lat G (Cornering)' } },
-        y: { min: -2, max: 2, title: { display: true, text: 'Long G (Accel/Brake)' } }
-      }
-    }
-  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+const fail = (err) =>
+  notify(
+    tr('操作未完成，请检查参数与本地服务。', 'Check your input and the local service. ') + ' ' + err.message,
+  );
+let view = 'live',
+  stream = [],
+  report = null,
+  selectedCorner = 0,
+  held = null;
+let lastFrameTime = -Infinity,
+  inGame = false,
+  requestId = 0;
+const currentBend = () => report?.corners[selectedCorner];
+const activeTrace = () => (view === 'review' ? report?.trace || [] : held?.frames || stream);
+const liveCar = () => (inGame ? stream.at(-1)?.car : null);
+function viewMode(next) {
+  view = next;
+  held = null;
+  requestId++;
+  for (const id of ['live', 'review', 'setup']) {
+    $(id).classList.toggle('active', view === id);
+    $(id).setAttribute('aria-pressed', String(view === id));
+  }
+  $('garage').hidden = view !== 'setup';
+  $('drive').hidden = view === 'setup';
+  $('engineer').hidden = view !== 'review';
+  $('layout').classList.toggle('frozen', view === 'review');
+  $('observations').hidden = true;
+  if (view === 'setup') {
+    reloadHistory();
+    reloadTrials();
+  } else if (view === 'review') renderReport();
+  else render();
 }
 
-function updateThemeColors() {
-  const textColor = getCssVar('--text-muted');
-  const gridColor = getCssVar('--border');
-  
-  Chart.defaults.color = textColor;
-  Chart.defaults.scale.grid.color = gridColor;
-  
-  if (chartSpeed) chartSpeed.update('none');
-  if (chartPedals) chartPedals.update('none');
-  if (chartGG) chartGG.update('none');
-}
-
-window.addEventListener('themechange', updateThemeColors);
-
-// ── Data Handling ──
-let tick = 0;
-
-function handleTelemetry(data) {
-  if (!data) return;
-  
-  // 1. Update HUD
-  const isRaceOn = data.is_race_on === 1;
-  const b = $('#conn-badge');
-  if (b) {
-    b.className = 'status-indicator ' + (isRaceOn ? 'connected' : 'disconnected');
-    $('#conn-lbl').textContent = isRaceOn ? 'LIVE' : 'OFFLINE';
-  }
-
-  $('#hud-car').textContent = data.car?.name || '--';
-  $('#hud-gear').textContent = data.input?.gear === 0 ? 'R' : (data.input?.gear || 'N');
-  $('#hud-speed').textContent = fmt(data.motion?.speed_kmh);
-  $('#hud-rpm').textContent = fmt(data.engine?.current_rpm);
-
-  // 2. Push to Traces
-  tick++;
-  timeSeries.push(tick);
-  speedTrace.push(data.motion?.speed_kmh || 0);
-  rpmTrace.push(data.engine?.current_rpm || 0);
-  throttleTrace.push((data.input?.accel || 0) / 255 * 100);
-  brakeTrace.push((data.input?.brake || 0) / 255 * 100);
-  
-  // G-Force (X = Lateral, Y = Longitudinal)
-  // Inverse Y so positive is up (Accel) and negative is down (Brake)
-  ggTrace.push({ 
-    x: -(data.motion?.g_lateral || 0), 
-    y: (data.motion?.g_longitudinal || 0) 
-  });
-
-  if (timeSeries.length > MAX_POINTS) {
-    timeSeries.shift();
-    speedTrace.shift();
-    rpmTrace.shift();
-    throttleTrace.shift();
-    brakeTrace.shift();
-    ggTrace.shift();
-  }
-
-  // Auto-scale RPM axis occasionally
-  if (chartSpeed && data.engine?.max_rpm) {
-     chartSpeed.options.scales.yRpm.max = Math.ceil((data.engine.max_rpm + 500) / 1000) * 1000;
-  }
-
-  // Update charts efficiently
-  if (chartSpeed) chartSpeed.update('none');
-  if (chartPedals) chartPedals.update('none');
-  if (chartGG) chartGG.update('none');
-
-  // 3. Update Chassis High Density Grid
-  const susp = data.suspension || {};
-  const temp = data.tire?.temp || {};
-  const slip = data.tire?.slip_angle || {}; // in rad
-
-  ['fl', 'fr', 'rl', 'rr'].forEach(w => {
-    const sVal = susp[w] ?? 0;
-    const tVal = temp[w] ?? 0;
-    const slVal = (slip[w] ?? 0) * (180/Math.PI); // rad to deg
-
-    $('#s-val-'+w).textContent = `${(sVal*100).toFixed(0)}%`;
-    $('#s-bar-'+w).style.width = `${Math.min(100, Math.max(0, sVal*100))}%`;
-    $('#t-val-'+w).textContent = tVal > 0 ? `${tVal.toFixed(0)}°C` : '--';
-    $('#sl-val-'+w).textContent = `${slVal.toFixed(1)}°`;
-
-    // Colors
-    $('#s-bar-'+w).className = 'susp-fill ' + (sVal < 0.1 || sVal > 0.9 ? 'bg-danger' : (sVal < 0.2 || sVal > 0.8 ? 'bg-warn' : 'bg-ok'));
-    $('#t-val-'+w).className = 'val ' + (tVal > 105 ? 'val-danger' : (tVal < 60 ? '' : 'val-ok'));
-  });
-}
-
-// ── Init ──
-document.addEventListener('DOMContentLoaded', () => {
-  initCharts();
-  
-  window.telemetryWS.on('telemetry', handleTelemetry);
-  window.telemetryWS.on('wsdisconnect', () => {
-    const b = $('#conn-badge');
-    if (b) {
-      b.className = 'status-indicator disconnected';
-      $('#conn-lbl').textContent = 'OFFLINE';
-    }
-  });
-  
-  // Start the connection
-  window.telemetryWS.connect();
+const instruments = [
+  [tr('车速', 'Speed'), 'km/h', 'blue', (f) => f.motion.speed_kmh, 360, 0],
+  [tr('挡位', 'Gear'), '', 'ink', (f) => f.input.gear, 10, 0],
+  [tr('转速', 'Engine'), 'rpm', 'purple', (f) => f.engine.current_rpm, 8500, 0],
+  [tr('油门', 'Throttle'), '%', 'green', (f) => f.input.accel / 2.55, 100, 0],
+  [tr('制动', 'Brake'), '%', 'red', (f) => f.input.brake / 2.55, 100, 0],
+  [tr('横向加速度', 'Lateral'), 'g', 'accent', (f) => f.motion.g_lateral, 2, 2],
+].map(([label, unit, color, get, max, decimals]) => {
+  const cell = node('div', null, 'cell'),
+    val = node('strong'),
+    bar = node('div', null, 'meter'),
+    fill = node('i');
+  cell.style.color = 'var(--' + color + ')';
+  bar.append(fill);
+  cell.append(node('span', label), val, node('small', unit, 'unit'), bar);
+  $('hud').append(cell);
+  return (f) => {
+    const v = f ? get(f) : null;
+    val.textContent = label === tr('挡位', 'Gear') && v === 0 ? 'R' : fmt(v, decimals);
+    fill.style.width = percentage(
+      Math.abs(v),
+      unit === 'rpm' && f?.engine.max_rpm > 0 ? f.engine.max_rpm : max,
+    );
+  };
 });
+[tr('车轮', 'Wheel'), tr('压缩量', 'Travel'), tr('胎温', 'Temp'), tr('侧滑', 'Slip')].forEach((label, i) =>
+  $('wheels').append(node('span', label, i === 0 ? 'first' : '')),
+);
+const wheels = ['fl', 'fr', 'rl', 'rr'].map((key) => {
+  const compression = node('div', null, 'row'),
+    meter = node('div', null, 'meter'),
+    fill = node('i');
+  const value = node('b'),
+    temp = node('b'),
+    slip = node('b');
+  meter.append(fill);
+  compression.append(meter, value);
+  $('wheels').append(node('b', key.toUpperCase(), 'first'), compression, temp, slip);
+  return (f) => {
+    const n = f?.suspension[key],
+      t = f?.tire.temp[key],
+      s = f?.tire.slip_angle[key];
+    value.textContent = f ? fmt(n * 100) + '%' : '—';
+    fill.style.width = percentage(n || 0, 1);
+    fill.style.color = n > 0.9 || n < 0.1 ? 'var(--accent)' : 'var(--blue)';
+    temp.textContent = t ? fmt(t) + '°C' : '—';
+    temp.style.color = t >= 120 ? 'var(--accent)' : '';
+    slip.textContent = fmt(s, 2);
+    slip.style.color = Math.abs(s) > 1 ? 'var(--accent)' : '';
+  };
+});
+const forces = [
+  [tr('横向', 'Lateral'), (f) => signed(f.motion.g_lateral, 2) + ' g'],
+  [tr('纵向', 'Longitudinal'), (f) => signed(f.motion.g_longitudinal, 2) + ' g'],
+  [tr('当前圈时', 'Current lap'), (f) => (f.lap.current > 0 ? sec(f.lap.current * 1000) : '—')],
+].map(([name, get]) => {
+  const box = node('div'),
+    v = node('b');
+  box.append(node('span', name, 'fine'), v);
+  $('force-data').append(box);
+  return (f) => {
+    v.textContent = f ? get(f) : '—';
+  };
+});
+
+function scrubTo(i) {
+  const frames = activeTrace();
+  if (!frames.length) return;
+  held = {
+    frames: view === 'review' ? frames : frames.slice(),
+    i: Math.max(0, Math.min(i, frames.length - 1)),
+  };
+  render();
+}
+$('scrub').oninput = (e) => scrubTo(+e.target.value);
+$('follow').onclick = () => {
+  held = null;
+  render();
+};
+function render() {
+  if (view === 'setup') return;
+  const frozen = view === 'review',
+    frames = activeTrace(),
+    index = held?.i ?? frames.length - 1;
+  const f = frames[index],
+    car = f?.car;
+  const demo = frozen && report.source === 'sample';
+  $('source').textContent = !f
+    ? 'FH6  /  DATA OUT'
+    : demo
+      ? tr('合成样例 ', 'SYNTHETIC DEMO ') + report.sample.toUpperCase() + '  /  15 s'
+      : frozen
+        ? report.source === 'last_run'
+          ? tr('上段驾驶 · 截取时已断流 ', 'LAST RUN · GAP ') + report.seconds_since_update + ' s'
+          : tr('驾驶快照', 'DRIVE SNAPSHOT')
+        : held
+          ? tr('暂停读数', 'HELD')
+          : 'FH6  /  DATA OUT';
+  $('car').textContent = car?.name || tr('等待驾驶数据', 'Waiting for a drive');
+  $('class-pi').textContent = car ? car.class + ' ' + car.pi : '';
+  $('drive-type').textContent = car?.drivetrain ?? '';
+  $('help').hidden = !!f;
+  $('sample-a').classList.toggle('selected', demo && report.sample === 'a');
+  $('sample-b').classList.toggle('selected', demo && report.sample === 'b');
+  [...instruments, ...wheels, ...forces].forEach((update) => update(f));
+  const time = f ? f.timestamp_ms - (frozen ? frames[0] : frames.at(-1)).timestamp_ms : 0;
+  $('clock').textContent = f ? (frozen || held ? sec(time) : 'LIVE') : '—';
+  $('start').textContent = frozen ? '0 s' : '−15 s';
+  $('end').textContent = frozen && f ? sec(frames.at(-1).timestamp_ms - frames[0].timestamp_ms) : '0 s';
+  $('scrub').max = Math.max(0, frames.length - 1);
+  $('scrub').value = Math.max(0, index);
+  $('scrub').disabled = frames.length < 2;
+  $('follow').disabled = !held;
+  $('follow').textContent = frozen ? tr('末帧', 'End') : tr('跟随', 'Resume');
+  graph.draw(frames, index, frozen ? currentBend() : null, frozen);
+}
+
+function connection() {
+  const fresh = telemetryWS.connected && performance.now() - lastFrameTime < 3000;
+  $('connection').classList.toggle('on', fresh);
+  $('status').textContent = fresh
+    ? tr('游戏在线', 'Game live')
+    : telemetryWS.connected
+      ? tr('等待 UDP', 'Waiting for UDP')
+      : tr('服务离线', 'Offline');
+  if (!fresh && inGame) {
+    stream = [];
+    if (!held && view === 'live') render();
+  }
+  inGame = fresh;
+}
+telemetryWS.on('telemetry', (f) => {
+  if (!f.is_race_on) return;
+  lastFrameTime = performance.now() - (f.age_ms || 0);
+  if (!inGame) connection();
+  const last = stream.at(-1);
+  if (last?.run_id === f.run_id && last.timestamp_ms === f.timestamp_ms) return;
+  if (
+    last &&
+    (last.run_id !== f.run_id ||
+      last.timestamp_ms >= f.timestamp_ms ||
+      f.timestamp_ms - last.timestamp_ms > 2000 ||
+      last.car.ordinal !== f.car.ordinal ||
+      last.car.pi !== f.car.pi ||
+      last.car.drivetrain !== f.car.drivetrain ||
+      f.lap.race_time < last.lap.race_time - 0.5)
+  )
+    stream = [];
+  stream.push(f);
+  while (stream[0].timestamp_ms < f.timestamp_ms - 15000 || stream.length > 360) stream.shift();
+  if (view === 'live' && !held && !document.hidden) render();
+});
+telemetryWS.on('idle', () => {
+  lastFrameTime = -Infinity;
+  connection();
+});
+telemetryWS.on('wsdisconnect', () => {
+  lastFrameTime = -Infinity;
+  connection();
+});
+telemetryWS.on('wsconnect', connection);
+async function poll() {
+  try {
+    const { listener: l } = await api('/api/status');
+    const count = l.packets_parsed + ' / ' + l.packets_received;
+    $('stream-info').textContent =
+      'UDP ' +
+      l.port +
+      '   ·   ' +
+      count +
+      tr(' 已解析', ' decoded') +
+      (l.last_bytes == null ? '' : '   ·   ' + l.last_bytes + ' B');
+    const tip = $('setup-tip');
+    tip.textContent = l.error
+      ? tr('无法监听 UDP 端口。', 'UDP bind failed. ') + l.error
+      : l.last_bytes != null && l.last_bytes !== l.expected_bytes
+        ? tr(
+            '数据包长度不符，当前只解析 FH6 的 324 字节格式。',
+            'Wrong packet length. Expected FH6 324 bytes.',
+          )
+        : l.packets_parsed && !inGame
+          ? tr(
+              '游戏已暂停或断流，可点击「复盘实测」查看上一段驾驶。',
+              'Stream idle. Review drive to inspect your last run.',
+            )
+          : tr(tip.dataset.zh, tip.dataset.en);
+  } catch {
+    $('stream-info').textContent = tr('服务离线', 'Service unavailable');
+  }
+}
+$('live').onclick = () => viewMode('live');
+$('setup').onclick = () => viewMode('setup');
+window.addEventListener('themechange', render);
+new ResizeObserver(render).observe($('plots'));
+document.addEventListener('visibilitychange', render);
+setInterval(connection, 400);
+setInterval(poll, 4000);
+connection();
+telemetryWS.connect();
+poll();
+render();

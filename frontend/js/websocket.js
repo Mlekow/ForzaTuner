@@ -14,7 +14,7 @@ class TelemetryWS {
   }
 
   connect() {
-    const wsUrl = `ws://${location.host}/ws`;
+    const wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
     this.ws = new WebSocket(wsUrl);
 
     this.ws.onopen = () => {
@@ -35,6 +35,8 @@ class TelemetryWS {
         const msg = JSON.parse(event.data);
         if (msg.type === 'telemetry') {
           this._emit('telemetry', msg.data);
+        } else if (msg.type === 'idle') {
+          this._emit('idle');
         } else if (msg.type === 'pong') {
           // Heartbeat response, ignored
         }
@@ -63,20 +65,27 @@ class TelemetryWS {
     if (!this.listeners[event]) this.listeners[event] = [];
     this.listeners[event].push(callback);
     return () => {
-      this.listeners[event] = this.listeners[event].filter(cb => cb !== callback);
+      this.listeners[event] = this.listeners[event].filter((cb) => cb !== callback);
     };
   }
 
   _emit(event, data) {
-    (this.listeners[event] || []).forEach(cb => {
-      try { cb(data); } catch (e) { console.error('[WS] 事件处理错误:', e); }
+    (this.listeners[event] || []).forEach((cb) => {
+      try {
+        cb(data);
+      } catch (e) {
+        console.error('[WS] 事件处理错误:', e);
+      }
     });
   }
 
   disconnect() {
     clearTimeout(this._reconnectTimer);
     clearInterval(this._pingInterval);
-    if (this.ws) { this.ws.onclose = null; this.ws.close(); }
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+    }
   }
 }
 
