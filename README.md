@@ -24,6 +24,7 @@ uv run --frozen python main.py
 - **本车调校效果库**　确认后自动纳入完整批次，保留无改善和恶化记录。相同车型、配置、弯道和症状下，按历史表现、波动与复测误差推荐已试过的具体改法。开录前固定预测，后续按批核对。[如何查看及校准](RECOMMENDATIONS.md)。
 - **整圈与多弯分析**　打开普通录像，选计时圈或连续多个弯。对照同一改法在哪些弯有效、哪些弯有代价，查看独立计时圈的变化及最值得复测的方案。[录制要求与判断方法](TRACK.md)。
 - **多参数协同优化**　对照单项、组合和还原圈，找出哪些改动互相增强或抵消。查看最值得验证的两项或三项改法、各弯代价和已有联合实测支持的圈时预测。[录制与复测校准](COMBINATIONS.md)。
+- **自适应调校**　选两到三个滑块的搜索范围与圈数预算。每轮只跑 3 或 4 个独立计时圈，复核后自动调整下一轮读数，判断是否值得继续。[下一轮与停止条件](ADAPTIVE.md)。
 - **长时间录制与回放**　点「开始录制」，连续跑多趟，停止后打开录像。按原始帧回放、调速或逐帧查看。固定 A 后按五个三维位置点自动查找后续同弯，显示驾驶条件差异和门槛。详见[录制与复测指南](RECORDING.md)。
 - **弯道复盘**　截取最近 10、15、30、60、180 或 300 秒，点选弯道，拖动曲线查同一时刻的四轮状态。点击「定位持续侧滑」对照松刹、收油和侧滑的先后。
 - **推头和甩尾**　对比侧滑前后各 200 ms 的转向、横摆和速度方向，再看四轮纵滑、轮速与悬架行程。试试「样例 A → 02 左弯 → 固定为 A → 复跑 A」，看看为什么需要先分清后轮单独空转和两轮一起滑。
@@ -62,6 +63,8 @@ The analysis targets grip driving in FH6. Treat suggested changes as experiments
 [Track analysis](TRACK.md) compares identical slider changes across a recorded route. Inspect the corner map, costs and missing evidence before choosing the next test. Only matched full laps with verified timing produce lap deltas.
 
 [Slider combinations](COMBINATIONS.md) compares two or three changes against both baseline laps and the fastest simpler setup. Check interactions and costs at each turn. Joint lap forecasts require a dedicated combination test and are checked against subsequent batches.
+
+[Adaptive tuning](ADAPTIVE.md) selects the next readings within your chosen limits. Run three or four timed laps per round. Review corner costs, repeatability and remaining lap budget before continuing or stopping.
 
 ### Checks
 

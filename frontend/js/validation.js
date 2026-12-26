@@ -238,7 +238,8 @@ window.abaUI = (() => {
   const current = $('aba-live'),
     input = $('aba-reading');
   async function status(s) {
-    const currentPlan = s.active && s.validation?.kind !== 'factorial' ? s.validation : null;
+    const currentPlan =
+      s.active && !['factorial', 'adaptive'].includes(s.validation?.kind) ? s.validation : null;
     current.hidden = !currentPlan;
     if (!currentPlan) {
       live = null;

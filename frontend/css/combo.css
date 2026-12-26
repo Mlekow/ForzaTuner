@@ -157,30 +157,30 @@
 .combo .combo-fields label.combo-change input {
   border-color: var(--blue);
 }
-#combo table {
+:is(#combo, #adaptive) table {
   width: 100%;
   border-spacing: 0;
   white-space: nowrap;
   font-size: 13px;
 }
-#combo table :is(td, th) {
+:is(#combo, #adaptive) table :is(td, th) {
   text-align: left;
   padding: 6px 10px;
   border-bottom: 1px solid var(--edge);
 }
-#combo table th {
+:is(#combo, #adaptive) table th {
   position: sticky;
   top: 0;
   background: var(--well);
   z-index: 1;
 }
-#combo table tr > :first-child,
+:is(#combo, #adaptive) table tr > :first-child,
 #combo-matrix tr > :first-child {
   position: sticky;
   left: 0;
   background: var(--panel);
 }
-#combo table th:first-child {
+:is(#combo, #adaptive) table th:first-child {
   z-index: 2;
 }
 @media (max-width: 760px) {
@@ -197,10 +197,60 @@
     gap: 6px;
   }
   .combo .combo-fields > :first-child,
-  #combo-advance .combo-fields > label {
+  :is(#combo-advance, #adaptive-advance) .combo-fields > label {
     grid-column: 1 / -1;
   }
   .combo .combo-fields :is(input, select) {
     padding-inline: 7px;
   }
+}
+#adaptive-panel .adaptive-change,
+#adaptive .adaptive-change {
+  color: var(--blue);
+}
+#adaptive-prefill {
+  margin: 8px 0 0 8px;
+}
+#adaptive-sessions > label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  margin-top: 12px;
+}
+#adaptive-select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+:is(#adaptive-panel, #adaptive) .aa-head h3 {
+  margin: 0;
+}
+:is(#adaptive-panel, #adaptive) .combo-focus {
+  border-left-color: var(--purple);
+}
+#adaptive-choice:not(:empty) {
+  padding-block-start: 1rem;
+}
+#adaptive-panel tr > :first-child,
+#adaptive table tr > :first-child {
+  white-space: normal;
+  min-width: 90px;
+}
+.adaptive-settings {
+  margin: 12px 0;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+}
+.adaptive-settings > div {
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  display: grid;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  gap: 4px;
+}
+.adaptive-settings small {
+  color: var(--sub);
+  margin-bottom: 4px;
 }

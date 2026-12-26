@@ -8,6 +8,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
+from src.api import planning
 from src.api import recordings as rec
 from src.api.validation import Plan, StrictRequest
 from src.db import aa, baselines, combos, history
@@ -242,7 +243,7 @@ def _combo_report(report, replay, template, refs, entries):
         if row["enabled"]:
             active.append(row)
         elif row["stale"] and not row["excluded"]:
-            stale.append(row["settings"])
+            stale.append(row)
         journal.append(
             {
                 **{
@@ -259,7 +260,7 @@ def _combo_report(report, replay, template, refs, entries):
     def doses(settings):
         return {(s["parameter"], s["before"], s["after"]) for s in settings}
 
-    missing = [doses(settings) for settings in stale]
+    missing = [doses(row["settings"]) for row in stale]
     for plan in result["plans"]:
         key = doses(plan["settings"])
         if not control["ready"]:
@@ -273,7 +274,12 @@ def _combo_report(report, replay, template, refs, entries):
     result["selected"] = next(
         (i for i, p in enumerate(result["plans"]) if p["action"] in ("probe", "confirm")), None
     )
-    return {**result, "baseline": control, "history": journal}
+    return {
+        **result,
+        "baseline": control,
+        "history": journal,
+        "avoid": list(planning.factorial_guards([*active, *stale])),
+    }
 
 
 def _review(replay, request, *, experiment=None):
@@ -360,8 +366,18 @@ def _review(replay, request, *, experiment=None):
     }
     entries = baseline(replay.id, True)[1] if template else []
     report["combo"] = _combo_report(report, replay, template, refs, entries)
-    if experiment is not None:
-        experiment.update(entries=entries, version=version, labels=notes(replay.id))
+    if template:
+        reference = combos.reference_signature(replay, entries, notes(replay.id))
+        report["combo"]["adaptive"] = planning.sessions(report, reference)
+        if experiment is not None:
+            experiment.update(
+                entries=entries,
+                version=version,
+                labels=notes(replay.id),
+                reference=reference,
+                refs=refs,
+                template=template,
+            )
     # Do not hold a long SQLite transaction or prevent label edits while decoding.
     if (
         version != combos.revision(car, profile)
