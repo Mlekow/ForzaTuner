@@ -1,74 +1,60 @@
-"""UDP Listener:Receive and parse FH6 Data Out Data package """
+"""One nonblocking UDP receiver shared by REST and WebSocket clients."""
+
 from __future__ import annotations
+
 import asyncio
 import logging
 import socket
-from .packet import parse_packet, PACKET_SIZE
+
+from .packet import PACKET_SIZE, parse_packet
 from .store import store
 
 logger = logging.getLogger(__name__)
 
 
 class TelemetryListener:
-    """
-    Asynchronous UDP listener,Bind to the specified port to receive FH6 Telemetry data.
-    After parsing, write to the global TelemetryStore.
-    """
-
     def __init__(self, host: str = "0.0.0.0", port: int = 20777):
         self.host = host
         self.port = port
         self._running = False
         self._packets_received = 0
         self._packets_parsed = 0
+        self._last_size = None
+        self._error = None
+        self.on_datagram = None
+        self.on_frame = None
 
     async def start(self) -> None:
-        self._running = True
-        loop = asyncio.get_event_loop()
-
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.setblocking(False)
-        sock.bind((self.host, self.port))
-
-        logger.info(f"Telemetry listener started: {self.host}:{self.port},Waiting for FH6 data...")
-        logger.info(f"Expected packet size: {PACKET_SIZE} byte")
-
+        loop = asyncio.get_running_loop()
+        self._error = None
         try:
-            while self._running:
-                try:
-                    data = await loop.run_in_executor(
-                        None, lambda: self._recv_with_timeout(sock, 2048)
-                    )
-                    if data is None:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.setblocking(False)
+                sock.bind((self.host, self.port))
+                self.port = sock.getsockname()[1]
+                self._running = True
+                logger.info("Listening for FH6 UDP on %s:%s", self.host, self.port)
+                while self._running:
+                    try:
+                        data, _ = await asyncio.wait_for(loop.sock_recvfrom(sock, 65535), 1)
+                    except TimeoutError:
                         continue
-
                     self._packets_received += 1
-                    telemetry = parse_packet(data)
-                    if telemetry is not None:
+                    self._last_size = len(data)
+                    # Keep rejected packets, duplicates and idle frames in the raw recording.
+                    if self.on_datagram:
+                        self.on_datagram(data)
+                    frame = parse_packet(data)
+                    if frame is not None:
                         self._packets_parsed += 1
-                        store.update(telemetry)
-                    else:
-                        logger.debug(
-                            f"Unable to parse packet,Size={len(data)} "
-                            f"(Expect {PACKET_SIZE})"
-                        )
-                except Exception as e:
-                    if self._running:
-                        logger.warning(f"Error receiving packet: {e}")
-                    await asyncio.sleep(0.1)
+                        run_id = store.update(frame, payload=data)
+                        if run_id and self.on_frame:
+                            self.on_frame(run_id, frame)
+        except OSError as exc:
+            self._error = str(exc)
+            logger.error("FH6 UDP receiver stopped: %s", exc)
         finally:
-            sock.close()
-            logger.info("Telemetry listener stopped")
-
-    def _recv_with_timeout(
-        self, sock: socket.socket, bufsize: int, timeout: float = 0.5
-    ) -> bytes | None:
-        sock.settimeout(timeout)
-        try:
-            return sock.recv(bufsize)
-        except socket.timeout:
-            return None
+            self._running = False
 
     def stop(self) -> None:
         self._running = False
@@ -76,11 +62,16 @@ class TelemetryListener:
     @property
     def stats(self) -> dict:
         return {
+            "listening": self._running,
+            "error": self._error,
+            "port": self.port,
+            "expected_bytes": PACKET_SIZE,
+            "last_bytes": self._last_size,
             "packets_received": self._packets_received,
             "packets_parsed": self._packets_parsed,
             "parse_rate": (
                 f"{self._packets_parsed / self._packets_received:.1%}"
-                if self._packets_received > 0
+                if self._packets_received
                 else "N/A"
             ),
             "is_connected": store.is_connected,

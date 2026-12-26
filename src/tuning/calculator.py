@@ -1,9 +1,7 @@
-"""
-Tuning the calculation engine
-Based on community-validated physics formulas,Calculate Forza Horizon 6 Basic values ​​for various adjustments
-"""
+"""FH6 baseline heuristics. See QUICKSTART for assumptions and validation."""
+
 from __future__ import annotations
-import math
+
 from dataclasses import dataclass, field
 from enum import IntEnum
 
@@ -25,10 +23,10 @@ class TuningMode(str):
 # Target natural frequencies (Hz) for different purposes
 FREQUENCY_PRESETS: dict[str, tuple[float, float]] = {
     # (front axle Hz, rear axle Hz)
-    TuningMode.TRACK:  (2.8, 3.0),
-    TuningMode.DRIFT:  (3.2, 2.6),  # Soft at the back and hard at the front, easy to flick the tail
-    TuningMode.DRAG:   (2.2, 3.5),  # Soft squatting in the front, hard grip in the rear
-    TuningMode.RALLY:  (2.0, 2.2),  # Overall soft and absorbs bumps
+    TuningMode.TRACK: (2.8, 3.0),
+    TuningMode.DRIFT: (3.2, 2.6),  # Soft at the back and hard at the front, easy to flick the tail
+    TuningMode.DRAG: (2.2, 3.5),  # Soft squatting in the front, hard grip in the rear
+    TuningMode.RALLY: (2.0, 2.2),  # Overall soft and absorbs bumps
     TuningMode.STREET: (2.4, 2.6),
 }
 
@@ -36,10 +34,11 @@ FREQUENCY_PRESETS: dict[str, tuple[float, float]] = {
 @dataclass
 class CarSpecs:
     """Vehicle basic specifications (Adjustment calculation input)"""
-    weight_lbs: float          # Curb weight (lbs)
-    weight_dist_front: float   # Front axle weight ratio (0.0~1.0)
-    power_hp: float            # Horsepower (HP)
-    drivetrain: int            # DrivetrainType
+
+    weight_lbs: float  # Curb weight (lbs)
+    weight_dist_front: float  # Front axle weight ratio (0.0~1.0)
+    power_hp: float  # Horsepower (HP)
+    drivetrain: int  # DrivetrainType
     mode: str = TuningMode.TRACK
 
     @property
@@ -58,6 +57,7 @@ class CarSpecs:
 @dataclass
 class TuneResult:
     """Complete tuning suggestion results"""
+
     # Spring (lb/in)
     spring_front: float = 0.0
     spring_rear: float = 0.0
@@ -87,13 +87,33 @@ class TuneResult:
     diff_accel: float = 0.0
     diff_decel: float = 0.0
 
+    diff_front_accel: float | None = None
+    diff_front_decel: float | None = None
+    center_rear: float | None = None
+
     # Source specification
     specs: CarSpecs | None = None
     mode: str = TuningMode.TRACK
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
+        drive = DrivetrainType(self.specs.drivetrain).name.lower() if self.specs else None
+        # Keep the original two keys for old clients. For AWD they refer to the rear.
+        diff = {
+            "accel_lock_pct": self.diff_accel,
+            "decel_lock_pct": self.diff_decel,
+            "axle": "front" if drive == "fwd" else "rear",
+        }
+        if drive == "awd":
+            diff.update(
+                front_accel_pct=self.diff_front_accel,
+                front_decel_pct=self.diff_front_decel,
+                rear_accel_pct=self.diff_accel,
+                rear_decel_pct=self.diff_decel,
+                center_rear_pct=self.center_rear,
+            )
         return {
+            "drivetrain": drive,
             "suspension": {
                 "spring_front_lbin": round(self.spring_front, 1),
                 "spring_rear_lbin": round(self.spring_rear, 1),
@@ -112,10 +132,7 @@ class TuneResult:
                 "toe_front": round(self.toe_front, 2),
                 "toe_rear": round(self.toe_rear, 2),
             },
-            "differential": {
-                "accel_lock_pct": round(self.diff_accel, 0),
-                "decel_lock_pct": round(self.diff_decel, 0),
-            },
+            "differential": diff,
             "mode": self.mode,
             "notes": self.notes,
         }
@@ -134,8 +151,8 @@ def calc_spring_rate(
     freq_f, freq_r = FREQUENCY_PRESETS.get(mode, FREQUENCY_PRESETS[TuningMode.TRACK])
     front_w = weight_lbs * weight_dist_front
     rear_w = weight_lbs * (1.0 - weight_dist_front)
-    spring_f = (freq_f ** 2 * front_w) / 19.56
-    spring_r = (freq_r ** 2 * rear_w) / 19.56
+    spring_f = (freq_f**2 * front_w) / 19.56
+    spring_r = (freq_r**2 * rear_w) / 19.56
     return spring_f, spring_r
 
 
@@ -156,8 +173,11 @@ def calc_dampers(
     rr = 19.0 * r_pct + 1.0
     fb = fr * 0.65
     rb = rr * 0.65
+
     # Forza interface range is 1.0~20.0, clamp is required
-    clamp = lambda v: max(1.0, min(20.0, v))
+    def clamp(v):
+        return max(1.0, min(20.0, v))
+
     return clamp(fr), clamp(rr), clamp(fb), clamp(rb)
 
 
@@ -194,7 +214,9 @@ def calc_arb(
         arb_f *= 1.30
         arb_r *= 1.30
 
-    clamp = lambda v: max(1.0, min(65.0, v))
+    def clamp(v):
+        return max(1.0, min(65.0, v))
+
     return clamp(arb_f), clamp(arb_r)
 
 
@@ -205,21 +227,18 @@ def calc_alignment(
 ) -> tuple[float, float, float, float]:
     """
     Positioning angle calculation
-    Return: (camber_front, camber_rear, toe_front, toe_rear) unit:Spend
+    Returns (camber_front, camber_rear, toe_front, toe_rear) in degrees.
     """
     # Camber angle: Negative value improves cornering grip
     camber_f = -1.5
     camber_r = -1.0
 
-    # Toe angle: positive = toe-in, negative = toe-out
-    toe_f = 0.0   # Front wheels usually have zero toe angle
-    toe_r = 0.1   # The rear wheels are slightly tucked in to improve linear stability.
+    # Neutral toe baseline: do not infer toe or camber from wheel temperatures.
+    toe_f = toe_r = 0.0
 
     if mode == TuningMode.DRIFT:
         camber_f = -2.5
         camber_r = -1.5
-        toe_f = -0.2   # The front wheels are bundled out to make cornering easier
-        toe_r = 0.2
     elif mode == TuningMode.DRAG:
         camber_f = 0.0
         camber_r = 0.0
@@ -237,29 +256,17 @@ def calc_differential(
     power_hp: float,
     mode: str = TuningMode.TRACK,
 ) -> tuple[float, float]:
-    """
-    Differential lock rate (%)
-    Return: (accel_lock, decel_lock)
-    """
-    if drivetrain == DrivetrainType.FWD:
-        accel = 60.0
-        decel = 0.0
-    elif drivetrain == DrivetrainType.RWD:
-        # The greater the horsepower, the higher the acceleration lock (to prevent wheel differential)
-        accel = min(85.0, 50.0 + power_hp / 50.0)
-        decel = 25.0
-    else:  # AWD
-        accel = 55.0
-        decel = 20.0
-
-    if mode == TuningMode.DRIFT and drivetrain == DrivetrainType.RWD:
-        accel = 100.0
-        decel = 0.0
-    elif mode == TuningMode.DRAG:
-        accel = 100.0
-        decel = 0.0
-
-    return accel, decel
+    """Driven axle (rear for AWD). Game percentages, not a calibrated model."""
+    front = drivetrain == DrivetrainType.FWD
+    if mode == TuningMode.DRAG:
+        return 100, 0
+    if mode == TuningMode.RALLY:
+        return (35, 10) if front else (60, 25)
+    if mode == TuningMode.DRIFT and not front:
+        return 95, 0
+    if front:
+        return (20 if power_hp > 400 else 25), 5
+    return 50, 25
 
 
 def calculate_full_tune(specs: CarSpecs) -> TuneResult:
@@ -270,9 +277,7 @@ def calculate_full_tune(specs: CarSpecs) -> TuneResult:
     notes = []
 
     # spring
-    sf, sr = calc_spring_rate(
-        specs.weight_lbs, specs.weight_dist_front, specs.mode
-    )
+    sf, sr = calc_spring_rate(specs.weight_lbs, specs.weight_dist_front, specs.mode)
     result.spring_front = sf
     result.spring_rear = sr
 
@@ -293,9 +298,7 @@ def calculate_full_tune(specs: CarSpecs) -> TuneResult:
     result.ride_height_rear = 0.0
 
     # Positioning angle
-    cf, cr, tf, tr = calc_alignment(
-        specs.weight_dist_front, specs.drivetrain, specs.mode
-    )
+    cf, cr, tf, tr = calc_alignment(specs.weight_dist_front, specs.drivetrain, specs.mode)
     result.camber_front = cf
     result.camber_rear = cr
     result.toe_front = tf
@@ -305,18 +308,29 @@ def calculate_full_tune(specs: CarSpecs) -> TuneResult:
     da, dd = calc_differential(specs.drivetrain, specs.power_hp, specs.mode)
     result.diff_accel = da
     result.diff_decel = dd
+    if specs.drivetrain == DrivetrainType.AWD:
+        result.diff_front_accel, result.diff_front_decel = calc_differential(
+            DrivetrainType.FWD, specs.power_hp, specs.mode
+        )
+        # Use a conservative grip starting point. Leave split at stock for
+        # special builds without an established split.
+        result.center_rear = {TuningMode.TRACK: 65, TuningMode.STREET: 65, TuningMode.RALLY: 70}.get(
+            specs.mode
+        )
+        notes.append(
+            "AWD uses separate axle locks. Center balance is percent to the rear. "
+            "Keep the default when no split is suggested."
+        )
 
-    # Automatically generate notes
-    if specs.weight_dist_front > 0.60:
-        notes.append("The front center of gravity is larger,It is recommended to soften the front springs and harden the rear anti-roll bars")
-    if specs.weight_dist_front < 0.40:
-        notes.append("rear center of gravity (Center/rear engine),Pay special attention to the problem of rear wheel overheating")
-    if specs.power_hp > 700 and specs.drivetrain == DrivetrainType.RWD:
-        notes.append("High-power rear-wheel drive vehicle,It is recommended to start with a lower differential acceleration lock rate.")
     if specs.mode == TuningMode.DRIFT:
-        notes.append("Drift adjustment:The front anti-roll bar is stiff,The rear anti-roll bar is on the soft side;Helps control flick angle")
-
-    notes.append("The above are basic reference values.It is recommended to use real-time suspension telemetry in-game for fine-tuning")
+        notes.append("Drift intentionally allows slip. Grip-oriented handling scores do not apply.")
+    if specs.mode == TuningMode.DRAG:
+        notes.append(
+            "Check launch traction and gearing separately. Do not use corner scores for drag runs."
+        )
+    notes.append(
+        "Use adjustable parts only. Keep default ride height (0 is an offset). "
+        "These are starting estimates. Confirm slider limits and change one variable per test."
+    )
     result.notes = notes
-
     return result

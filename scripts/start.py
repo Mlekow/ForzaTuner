@@ -1,19 +1,15 @@
-"""Launch ForzaTuner with one click All services"""
-import subprocess
-import sys
-import os
+"""Launch the single-process local dashboard and UDP receiver."""
+
+from pathlib import Path
+
+import uvicorn
+
+
+def main():
+    root = Path(__file__).resolve().parents[1]
+    print("ForzaTuner  |  http://127.0.0.1:8000  |  UDP 20777", flush=True)
+    uvicorn.run("src.api.server:app", host="127.0.0.1", port=8000, app_dir=str(root))
+
 
 if __name__ == "__main__":
-    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    print("🏎  ForzaTuner Starting...")
-    print("   API + Web Dashboard: http://127.0.0.1:8000")
-    print("   MCP Server Ready (For Gemini CLI call)")
-    print("   Press Ctrl+C Stop\n")
-
-    result = subprocess.run([
-        sys.executable, "-m", "uvicorn",
-        "src.api.server:app",
-        "--host", "0.0.0.0",
-        "--port", "8000",
-        "--reload",
-    ])
+    main()

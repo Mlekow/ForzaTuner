@@ -1,135 +1,448 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ForzaTuner - Telemetry Data Analysis</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=4">
-  <!-- Chart.js for High Performance Canvas Charts -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-</head>
-<body>
-
-  <!-- Topbar -->
-  <header class="topbar">
-    <div class="brand">Forza<span>Tuner</span> // TELEMETRY ANALYSIS</div>
-    
-    <div class="hud-strip">
-      <div class="hud-item"><span class="lbl">CAR</span><span class="val" id="hud-car" style="font-size:14px">--</span></div>
-      <div class="hud-item"><span class="lbl">GEAR</span><span class="val" id="hud-gear">N</span></div>
-      <div class="hud-item"><span class="lbl">SPEED</span><span class="val accent" id="hud-speed">0</span></div>
-      <div class="hud-item"><span class="lbl">RPM</span><span class="val" id="hud-rpm">0</span></div>
-    </div>
-    
-    <div class="status-indicator disconnected" id="conn-badge" style="margin-right:16px;">
-      <div class="dot"></div>
-      <span id="conn-lbl">OFFLINE</span>
-    </div>
-    
-    <button id="btn-theme" style="background:transparent; border:1px solid var(--border); color:var(--text-main); padding:4px 8px; border-radius:4px; cursor:pointer;">🌓</button>
-  </header>
-
-  <!-- Workspace -->
-  <div class="workspace">
-    
-    <!-- LEFT: Traces -->
-    <div class="col-left">
-      <!-- Speed & RPM Trace -->
-      <div class="panel panel-speed-rpm">
-        <div class="panel-header">Worksheet: Driver Performance (Speed & RPM)</div>
-        <div class="panel-content">
-          <canvas id="chart-speed"></canvas>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ForzaTuner · FH6</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/static/css/style.css?v=7" />
+    <link rel="stylesheet" href="/static/css/motion.css?v=7" />
+    <link rel="stylesheet" href="/static/css/learning.css?v=8" />
+    <link rel="stylesheet" href="/static/css/effects.css?v=9" />
+    <link rel="stylesheet" href="/static/css/recordings.css?v=10" />
+    <link rel="stylesheet" href="/static/css/conditions.css?v=10" />
+    <script defer src="/static/js/i18n.js?v=7"></script>
+    <script defer src="/static/js/websocket.js?v=7"></script>
+    <script defer src="/static/js/charts.js?v=10"></script>
+    <script defer src="/static/js/dashboard.js?v=10"></script>
+    <script defer src="/static/js/input-chart.js?v=10"></script>
+    <script defer src="/static/js/motion.js?v=10"></script>
+    <script defer src="/static/js/learning.js?v=8"></script>
+    <script defer src="/static/js/review.js?v=10"></script>
+    <script defer src="/static/js/effects.js?v=9"></script>
+    <script defer src="/static/js/experiment.js?v=10"></script>
+    <script defer src="/static/js/calculator.js?v=9"></script>
+    <script defer src="/static/js/recordings.js?v=10"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap nav">
+        <div class="brand">
+          <svg viewBox="0 0 44 32" width="39" aria-hidden="true">
+            <path fill="currentColor" d="M0 28 14 4h29l-4 7H19L9 28Zm14 0 8-14h15l-4 7h-7l-4 7Z" /></svg
+          >Forza<span>Tuner</span>
+        </div>
+        <nav aria-label="Views">
+          <button id="live" class="active" data-en="Telemetry">实时遥测</button>
+          <button id="review" data-en="Corner review">弯道复盘</button>
+          <button id="setup" data-en="Setups">调校库</button>
+        </nav>
+        <div class="utilities">
+          <div class="status" id="connection"><i></i><span id="status"></span></div>
+          <button id="language" class="icon" aria-label="Language">EN</button>
+          <button id="theme" class="icon" aria-label="Theme">
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2" />
+            </svg>
+          </button>
         </div>
       </div>
-      
-      <!-- Inputs Trace -->
-      <div class="panel panel-inputs">
-        <div class="panel-header">Worksheet: Driver Inputs (Throttle & Brake)</div>
-        <div class="panel-content">
-          <canvas id="chart-pedals"></canvas>
-        </div>
-      </div>
-    </div>
-
-    <!-- RIGHT: Dynamics & AI -->
-    <div class="col-right">
-      <!-- Friction Circle -->
-      <div class="panel panel-friction">
-        <div class="panel-header">Vehicle Dynamics: G-G Diagram</div>
-        <div class="panel-content gg-canvas-container">
-          <canvas id="chart-gg"></canvas>
-        </div>
-      </div>
-      
-      <!-- High Density Chassis -->
-      <div class="panel panel-chassis">
-        <div class="panel-header">Chassis Details (Suspension & Temp & Slip)</div>
-        <div class="panel-content chassis-grid">
-          <!-- FL -->
-          <div class="wheel-block">
-            <div class="wheel-title">FL - FRONT LEFT</div>
-            <div class="wheel-data"><span class="lbl">SUSP</span><span class="val" id="s-val-fl">--%</span></div>
-            <div class="susp-bar"><div class="susp-fill" id="s-bar-fl"></div></div>
-            <div class="wheel-data" style="margin-top:4px"><span class="lbl">TEMP</span><span class="val" id="t-val-fl">--°C</span></div>
-            <div class="wheel-data"><span class="lbl">SLIP</span><span class="val" id="sl-val-fl">--°</span></div>
+    </header>
+    <main class="wrap">
+      <div id="notice" role="status" hidden></div>
+      <section id="drive">
+        <div class="toolbar">
+          <div class="context">
+            <div class="eyebrow" id="source">FH6 &nbsp; / &nbsp; DATA OUT</div>
+            <div class="identity">
+              <h1 id="car" data-en="Waiting for a drive">等待驾驶数据</h1>
+              <span id="class-pi"></span><span id="drive-type"></span>
+            </div>
           </div>
-          <!-- FR -->
-          <div class="wheel-block">
-            <div class="wheel-title">FR - FRONT RIGHT</div>
-            <div class="wheel-data"><span class="lbl">SUSP</span><span class="val" id="s-val-fr">--%</span></div>
-            <div class="susp-bar"><div class="susp-fill" id="s-bar-fr"></div></div>
-            <div class="wheel-data" style="margin-top:4px"><span class="lbl">TEMP</span><span class="val" id="t-val-fr">--°C</span></div>
-            <div class="wheel-data"><span class="lbl">SLIP</span><span class="val" id="sl-val-fr">--°</span></div>
-          </div>
-          <!-- RL -->
-          <div class="wheel-block">
-            <div class="wheel-title">RL - REAR LEFT</div>
-            <div class="wheel-data"><span class="lbl">SUSP</span><span class="val" id="s-val-rl">--%</span></div>
-            <div class="susp-bar"><div class="susp-fill" id="s-bar-rl"></div></div>
-            <div class="wheel-data" style="margin-top:4px"><span class="lbl">TEMP</span><span class="val" id="t-val-rl">--°C</span></div>
-            <div class="wheel-data"><span class="lbl">SLIP</span><span class="val" id="sl-val-rl">--°</span></div>
-          </div>
-          <!-- RR -->
-          <div class="wheel-block">
-            <div class="wheel-title">RR - REAR RIGHT</div>
-            <div class="wheel-data"><span class="lbl">SUSP</span><span class="val" id="s-val-rr">--%</span></div>
-            <div class="susp-bar"><div class="susp-fill" id="s-bar-rr"></div></div>
-            <div class="wheel-data" style="margin-top:4px"><span class="lbl">TEMP</span><span class="val" id="t-val-rr">--°C</span></div>
-            <div class="wheel-data"><span class="lbl">SLIP</span><span class="val" id="sl-val-rr">--°</span></div>
+          <div class="actions">
+            <div class="pair" id="samples">
+              <button id="sample-a" data-en="Demo A">样例 A</button
+              ><button id="sample-b" data-en="Demo B">样例 B</button>
+              <button id="sample-c" data-en="Demo C">样例 C</button>
+              <button id="sample-a2" data-en="Repeat A">复跑 A</button>
+            </div>
+            <div class="pair">
+              <select id="seconds" aria-label="Review window">
+                <option value="10">10 s</option>
+                <option value="15" selected>15 s</option>
+                <option value="30">30 s</option>
+                <option value="60">60 s</option>
+                <option value="180">180 s</option>
+                <option value="300">300 s</option>
+              </select>
+              <button class="primary" id="capture">
+                <svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2" /></svg
+                ><span data-en="Review drive">复盘实测</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-      
-      <!-- AI / Diagnostics -->
-      <div class="panel panel-ai">
-        <div class="panel-header">Engineer / Setup Assistant</div>
-        <div class="panel-content ai-panel">
-          <div class="ai-messages" id="ai-logs">
-            <div>[SYSTEM] MoTeC-style telemetry initialized.</div>
-            <div>[SYSTEM] Awaiting UDP packet from localhost:20777...</div>
-            <div style="color:var(--trace-throttle)">[TIP] Use 'gemini' CLI in terminal to query AI about understeer/oversteer.</div>
+        <section id="recorder" aria-label="Local recording">
+          <div class="rec-head">
+            <button id="rec-toggle" disabled><i></i><span data-en="Start recording">开始录制</span></button>
+            <strong id="rec-clock">00:00</strong>
+            <span id="rec-status" class="fine" data-en="Local raw UDP · 73 MB/h at 60 Hz"
+              >原始 UDP 仅存本机 · 60 Hz 约 73 MB/小时</span
+            >
+            <button
+              id="rec-library"
+              class="small"
+              aria-expanded="false"
+              aria-controls="rec-panel"
+              data-en="Recordings & playback"
+            >
+              录像与回放
+            </button>
           </div>
+          <div id="rec-panel" hidden>
+            <div class="rec-picker">
+              <label
+                ><span data-en="Local recording">本机录像</span
+                ><select id="rec-files"></select
+              ></label>
+              <button id="rec-refresh" class="small" data-en="Refresh">刷新</button>
+              <button id="rec-open" class="primary" disabled data-en="Open recording">打开录像</button>
+            </div>
+            <p id="rec-hint" role="status" class="fine"></p>
+            <div id="rec-controls" hidden>
+              <div class="rec-picker rec-window">
+                <label
+                  ><span data-en="Driving segment">连续驾驶段</span
+                  ><select id="rec-run"></select
+                ></label>
+                <label
+                  ><span data-en="Start (s)">起点（秒）</span
+                  ><input type="number" id="rec-offset" min="0" value="0" step="0.001"
+                /></label>
+                <label
+                  ><span data-en="Window">窗口</span
+                  ><select id="rec-width">
+                    <option value="15">15 s</option>
+                    <option value="30">30 s</option>
+                    <option value="60">60 s</option>
+                  </select></label
+                >
+                <button id="rec-go" data-en="View window">查看窗口</button>
+              </div>
+              <div class="rec-picker rec-visits">
+                <label
+                  ><span id="rec-count" data-en="All bends">全部弯段</span
+                  ><select id="rec-bends"></select
+                ></label>
+                <label class="rec-filter"
+                  ><input type="checkbox" id="rec-only" /><span data-en="Matches only">只看同弯</span></label
+                >
+                <button id="rec-jump" data-en="Go to bend">定位弯段</button>
+              </div>
+              <p id="rec-note" class="fine"></p>
+            </div>
+            <p
+              class="fine"
+              data-en="Files stay in data/recordings/ on this PC. The recorder runs while the local service is open. Stop before playback. Replay never trains the live baseline."
+            >
+              文件保存在本机
+              data/recordings/。录制期间保持本地服务运行。停止录制后可回放，回放不会写入车型基准。
+            </p>
+          </div>
+        </section>
+        <details id="learning">
+          <summary>
+            <strong data-en="Car baseline">车型基准</strong>
+            <span id="learn-state" data-en="Connecting">正在连接</span>
+            <span id="learn-scope"></span>
+            <span id="learn-stored"></span>
+            <span id="learn-last" class="fine"></span>
+            <span class="learn-settings" data-en="Settings">管理</span>
+          </summary>
+          <div class="learn-options">
+            <div>
+              <form id="profile-form">
+                <label for="profile-label" data-en="Profile">配置名称</label>
+                <input
+                  id="profile-label"
+                  list="profile-list"
+                  maxlength="32"
+                  required
+                  disabled
+                  autocomplete="off"
+                  data-placeholder="如 干地手柄|e.g. Dry, controller"
+                />
+                <datalist id="profile-list"></datalist>
+                <button id="profile-apply" disabled data-en="Apply">应用</button>
+              </form>
+              <p
+                class="fine"
+                data-en="This name and learning mode apply to all cars. Samples stay separate by car, class, PI and drivetrain. Use another name for different tires, assists, weather or same-PI setups."
+              >
+                配置名和学习开关对所有车生效。按车型、级别、PI 和驱动分别存储。更换同 PI
+                调校、轮胎、辅助或天气时，请切换配置名。
+              </p>
+            </div>
+            <div>
+              <div class="learn-actions">
+                <button type="button" id="learn-toggle" disabled data-en="Pause learning">暂停学习</button>
+                <button type="button" id="learn-reset" disabled data-en="Reset this profile">
+                  清空本车此配置
+                </button>
+              </div>
+              <p
+                class="fine"
+                data-en="Stored locally. Pause before a setup trial to freeze the baseline. Comparison summaries are still saved. Resume after restoring A."
+              >
+                样本保存在本地。试调前暂停学习，固定基准，仍会保存对照摘要。还原 A 后再恢复学习。
+              </p>
+            </div>
+          </div>
+        </details>
+        <div id="help" class="guide">
+          <div class="guide-icon">
+            <svg viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5" /></svg>
+          </div>
+          <div>
+            <strong data-en="Connect Horizon 6">连接《地平线 6》</strong>
+            <p
+              id="setup-tip"
+              data-en="Enable Data Out in HUD and Gameplay. Set 127.0.0.1 : 20777 on the same PC, then drive."
+            >
+              在「HUD 和游戏玩法」开启 Data Out。同机填写 127.0.0.1，端口 20777，驶出车库后开始接收。
+            </p>
+          </div>
+          <button id="try" data-en="Explore a demo →">试用样例 →</button>
         </div>
-      </div>
-    </div>
-    
-  </div>
-
-  <script>
-    // Theme Toggle Logic
-    const themeBtn = document.getElementById('btn-theme');
-    let isLight = localStorage.getItem('ft_theme') === 'light';
-    const applyTheme = () => {
-      document.documentElement.setAttribute('data-theme', isLight ? 'light' : 'dark');
-      localStorage.setItem('ft_theme', isLight ? 'light' : 'dark');
-      // Dispatch event for Chart.js to update colors
-      window.dispatchEvent(new Event('themechange'));
-    };
-    applyTheme();
-    themeBtn.addEventListener('click', () => { isLight = !isLight; applyTheme(); });
-  </script>
-
-  <script src="/static/js/websocket.js?v=4"></script>
-  <script src="/static/js/dashboard.js?v=4"></script>
-</body>
+        <div class="hud panel" id="hud"></div>
+        <div class="layout" id="layout">
+          <article class="panel traces">
+            <div class="section-title">
+              <h2 data-en="Telemetry traces">遥测曲线</h2>
+              <div class="readout">
+                <span id="clock">—</span><button class="small" id="follow" data-en="Resume">跟随</button>
+              </div>
+            </div>
+            <div id="rec-player" hidden>
+              <div class="rec-transport">
+                <button id="rec-play" class="small" data-en="Play">播放</button>
+                <button id="rec-prev" class="small" data-en="−1 frame">上一帧</button>
+                <button id="rec-next" class="small" data-en="+1 frame">下一帧</button>
+                <select id="rec-speed" aria-label="Playback speed">
+                  <option value="0.25">0.25×</option>
+                  <option value="0.5">0.5×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="2">2×</option>
+                  <option value="4">4×</option>
+                </select>
+                <span id="rec-position" class="fine"></span>
+              </div>
+              <div id="rec-readout" class="fine"></div>
+            </div>
+            <div id="plots"></div>
+            <div class="timeline">
+              <span id="start">−15 s</span
+              ><input id="scrub" type="range" aria-label="Time" min="0" max="100" value="100" disabled /><span
+                id="end"
+                >0 s</span
+              >
+            </div>
+          </article>
+          <article class="panel engineer" id="engineer" hidden>
+            <div class="section-title">
+              <h2 data-en="Corner review">弯道复盘</h2>
+              <button class="small" id="export" data-en="Export JSON">导出 JSON</button>
+            </div>
+            <div id="coverage" class="fine"></div>
+            <div id="bends"></div>
+            <div id="spatial" hidden></div>
+            <div id="finding"></div>
+            <div id="ab" hidden>
+              <div class="pinrow">
+                <button id="pin" data-en="Pin as A">固定为 A</button>
+                <button id="clear" class="small" data-en="Unpin">清除基准</button>
+                <span id="pinned" class="fine"></span>
+              </div>
+              <p id="pin-guide" class="fine"></p>
+            </div>
+          </article>
+          <article class="panel experiment" id="experiment" hidden>
+            <div class="section-title">
+              <h2 data-en="Compare passes">同弯对照</h2>
+              <label class="intent"
+                ><span data-en="What changed in B?">B 改了什么？</span>
+                <select id="intent">
+                  <option value="unknown" data-en="Unspecified">尚未说明</option>
+                  <option value="repeat" data-en="Unchanged repeat">原设定复跑</option>
+                  <option value="driver" data-en="Driving only">只改操作</option>
+                  <option value="setup" data-en="Setup only">只改调校</option>
+                </select>
+              </label>
+            </div>
+            <div id="comparison" aria-live="polite"></div>
+            <div id="effect-editor"></div>
+            <div id="restore"></div>
+            <form id="trial" hidden>
+              <input
+                id="change"
+                required
+                maxlength="300"
+                aria-label="Change"
+                data-placeholder="这趟改了什么？如前防倾杆 30 → 29|What changed? e.g. front ARB 30 → 29"
+              />
+              <button class="primary" data-en="Save trial">保存对照</button>
+            </form>
+          </article>
+          <article class="panel" id="benchmark" hidden></article>
+          <article class="panel" id="dynamics" hidden></article>
+          <article class="panel chassis">
+            <div class="section-title">
+              <h2 data-en="Wheel telemetry">四轮状态</h2>
+              <span class="eyebrow">CHASSIS</span>
+            </div>
+            <div id="wheels" class="wheel-table"></div>
+            <div class="fine" data-en="Travel runs from full extension (0%) to full compression (100%).">
+              行程从完全伸展（0%）到完全压缩（100%）。
+            </div>
+          </article>
+          <article class="panel forces">
+            <div class="section-title">
+              <h2 data-en="G–G diagram">加速度分布</h2>
+              <span class="eyebrow">G–G</span>
+            </div>
+            <div class="force-body">
+              <div class="gg-box"><canvas id="gg" aria-label="G–G"></canvas></div>
+              <div id="force-data"></div>
+            </div>
+          </article>
+          <article class="panel observations" id="observations" hidden>
+            <div class="section-title"><h2 data-en="Other observations">其他观测</h2></div>
+            <div id="checks"></div>
+          </article>
+        </div>
+        <div class="foot">
+          <span id="stream-info">UDP 20777</span
+          ><span data-en="Slip is normalized. Magnitudes above 1 indicate loss of grip."
+            >侧滑为归一化值，绝对值超过 1 表示抓地力损失。</span
+          >
+        </div>
+      </section>
+      <section id="garage" hidden>
+        <div class="toolbar">
+          <div>
+            <div class="eyebrow">FH6 &nbsp; / &nbsp; SETUP</div>
+            <h1 data-en="Setup library">调校库</h1>
+          </div>
+          <p data-en="Reference values for in-game tests. Apply changes manually.">
+            基准值供游戏内试调，需手动应用。
+          </p>
+        </div>
+        <div class="garage-grid">
+          <article class="panel">
+            <div class="section-title">
+              <h2 data-en="Vehicle specs">车辆参数</h2>
+              <button id="use-car" class="small" data-en="Use current car">读取当前车型</button>
+            </div>
+            <form id="calc-form" class="fields">
+              <label class="wide"
+                ><span data-en="Vehicle name">车辆名称</span
+                ><input id="model" required maxlength="100" placeholder="McLaren 765LT"
+              /></label>
+              <label
+                ><span data-en="Weight">整备质量</span>
+                <div class="pair">
+                  <input
+                    id="weight"
+                    type="number"
+                    min="1"
+                    max="40000"
+                    step="any"
+                    placeholder="1400"
+                    required
+                  /><select id="mass-unit" aria-label="Weight unit">
+                    <option>kg</option>
+                    <option>lb</option>
+                  </select>
+                </div></label
+              >
+              <label
+                ><span data-en="Weight on front (%)">前轴配重 (%)</span
+                ><input id="front" type="number" min="1" max="99" step="any" placeholder="45" required
+              /></label>
+              <label
+                ><span data-en="Power (hp)">马力 (hp)</span
+                ><input id="power" min="1" max="100000" step="any" type="number" placeholder="755" required
+              /></label>
+              <label
+                ><span data-en="Drivetrain">驱动形式</span
+                ><select id="drivetrain">
+                  <option value="rwd">RWD</option>
+                  <option value="awd">AWD</option>
+                  <option value="fwd">FWD</option>
+                </select></label
+              >
+              <label class="wide"
+                ><span data-en="Discipline">用途</span
+                ><select id="mode">
+                  <option value="track" data-en="Track">赛道</option>
+                  <option value="street" data-en="Street">街道</option>
+                  <option value="rally" data-en="Rally">拉力</option>
+                  <option value="drift" data-en="Drift">漂移</option>
+                  <option value="drag" data-en="Drag">直线加速</option>
+                </select></label
+              >
+              <button class="primary wide" data-en="Calculate baseline">计算基准调校</button>
+            </form>
+          </article>
+          <article class="panel output">
+            <div class="section-title">
+              <h2 id="preset-title" data-en="Baseline setup">基准调校</h2>
+              <span class="eyebrow" id="preset-car"></span>
+            </div>
+            <div id="tune-result"></div>
+            <p
+              id="no-setup"
+              data-en="Enter weight, front weight and peak horsepower from the game. They are not available in Data Out."
+            >
+              请在游戏里查看整备质量、前轴配重和峰值马力，再填入参数。遥测不提供这三项数据。
+            </p>
+            <form id="save" hidden>
+              <input
+                id="preset"
+                required
+                maxlength="100"
+                aria-label="Setup name"
+                data-placeholder="方案名称|Setup name"
+              /><input
+                id="notes"
+                maxlength="500"
+                aria-label="Notes"
+                data-placeholder="路线或改动备注（可选）|Notes (optional)"
+              /><button class="primary" data-en="Save setup">保存方案</button>
+            </form>
+          </article>
+        </div>
+        <article class="panel history">
+          <div class="section-title">
+            <h2 data-en="Driving comparisons">实测对照记录</h2>
+            <button id="filter-trials" class="small" data-en="Current car only">只看当前车型</button>
+          </div>
+          <div id="trials"></div>
+        </article>
+        <article class="panel history">
+          <div class="section-title">
+            <h2 data-en="Saved setups">历史方案</h2>
+            <input
+              type="search"
+              id="search"
+              aria-label="Find car"
+              data-placeholder="按车型搜索|Search by car"
+            />
+          </div>
+          <div id="records"></div>
+        </article>
+      </section>
+    </main>
+  </body>
 </html>

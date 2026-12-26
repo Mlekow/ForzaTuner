@@ -41,3 +41,12 @@ desktop.ini
 # AI Agents Context
 AGENTS.md
 
+
+# Private local telemetry (recordings, indexes, exported snapshots)
+data/recordings/
+*.fh6raw
+*.fh6raw.json
+*.fh6raw.json.tmp
+forzatuner-live-*.json
+forzatuner-last_run-*.json
+forzatuner-replay-*.json
