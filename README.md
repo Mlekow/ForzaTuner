@@ -1,6 +1,6 @@
 # ForzaTuner · Forza Horizon 6
 
-[中文](#中文) · [English](#english) · [Quick start & calibration](QUICKSTART.md) · [推头、甩尾与试调优先级 / Vehicle dynamics](DYNAMICS.md) · [车型基准 / Car baselines](LEARNING.md)
+[中文](#中文) · [English](#english) · [Quick start & calibration](QUICKSTART.md) · [推头、甩尾与试调优先级 / Vehicle dynamics](DYNAMICS.md) · [车型基准 / Car baselines](LEARNING.md) · [参数效果 / Slider effects](EFFECTS.md)
 
 ## 中文
 
@@ -22,6 +22,7 @@ uv run --frozen python main.py
 - **弯道复盘**　截取最近 10、15、30 或 60 秒，点选弯道，拖动曲线查同一时刻的四轮状态。点击「定位持续侧滑」对照松刹、收油和侧滑的先后。
 - **推头和甩尾**　对比侧滑前后各 200 ms 的转向、横摆和速度方向，再看四轮纵滑、轮速与悬架行程。试试「样例 A → 02 左弯 → 固定为 A → 复跑 A」，看看为什么需要先分清后轮单独空转和两轮一起滑。
 - **同弯对照**　先以原设定复跑，核对速度、路线、胎温和分段输入。症状复现、车身响应吻合且能定位到单个可调项时，才给出一步试调量。手动还原后复查两轴侧滑、新增的驱动轮纵滑和出弯速度。
+- **这台车调多少**　在「只改调校」下选择滑块，填写 A 原值、B 试调值和实际还原值。相同改法至少三组可核对的同弯 A/B/A 后，工具可按历史中位数估计改善，列出副作用并用后续试验核对误差。选「样例 A → 01 右弯 → 固定为 A → 复跑 A」查看两种步长的[合成演示与实测方法](EFFECTS.md)。
 - **调校库**　按游戏内升级后的重量、前轴配重、马力和驱动计算试调起点。参数方案和手动记录的实测对照分别保存到本地 SQLite。
 - **用 AI 复盘**　可选的 MCP 服务支持 Gemini CLI 等 stdio 客户端。可让助手对照最近一次弯道与已保存的试验，说明证据和下一次只改哪一项。配置见[上手指南](QUICKSTART.md)。
 
@@ -35,6 +36,8 @@ ForzaTuner is a local FH6 telemetry dashboard, setup calculator and corner revie
 2. Open [the dashboard](http://127.0.0.1:8000). Select **EN** for English. Try **Demo A → 01 Right → Pin as A → Demo C** to see shifted braking despite identical pedal averages. Use **Demo B → Pin B for return test → Repeat A** for the three-pass check. Synthetic examples stay separate from the driving history.
 3. In FH6, enable Data Out under HUD and Gameplay. Use `127.0.0.1` and UDP port `20777` on the same computer. Start driving.
 4. Select a time window, choose **Review drive**, then inspect a bend. Compare an unchanged repeat before testing one setup change. Declare what changed in B, pin it, restore A in the game and capture another pass. Save a note alongside the three results. **Setups** contains your local baseline presets and recorded comparisons.
+
+For [single-slider effects](EFFECTS.md), choose **Setup only**, enter the A and B readings, then verify the actual return value. The tool compares at least three matched triplets per exact setting change before estimating a gain. Inspect how the other axle and exit speed changed. Later trials show the error of earlier estimates. Try **Demo A → 01 Right → Pin as A → Repeat A** for a synthetic example.
 
 Try **Demo A → 02 Left → Pin as A → Repeat A** for the inside-wheel example. [Vehicle dynamics](DYNAMICS.md) explains the two 200 ms response windows, competing causes and one-change trials.
 

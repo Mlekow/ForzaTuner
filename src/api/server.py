@@ -13,11 +13,18 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, FiniteFloat, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    StrictBool,
+    model_validator,
+)
 
 from src.api.evidence import Bias, Dynamics, restore_evidence
 from src.api.learning import LiveLearning, attach, hydrate
-from src.db import baselines
+from src.db import baselines, effects
 from src.db.database import (
     delete_tune,
     get_tune,
@@ -32,6 +39,7 @@ from src.telemetry.store import HISTORY_SECONDS, Window, store
 from src.tuning.calculator import CarSpecs, calculate_full_tune
 from src.tuning.corners import compare_experiment
 from src.tuning.inputs import BINS, CONTEXT_MS
+from src.tuning.parameters import catalog, validate_change
 from src.tuning.review import review, sample_window, summary
 
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "frontend")
@@ -402,11 +410,26 @@ class Experiment(BaseModel):
 @app.post("/api/tune/compare")
 async def compare(experiment: Experiment):
     runs = await asyncio.to_thread(hydrate, experiment.runs())
-    return compare_experiment(**runs)
+    return await asyncio.to_thread(effects.enrich, runs, compare_experiment(**runs))
+
+
+@app.get("/api/tune/parameters")
+def sliders():
+    return catalog()
+
+
+class SliderTrial(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    parameter: str = Field(min_length=1, max_length=40)
+    before: FiniteFloat
+    after: FiniteFloat
+    restored: FiniteFloat
+    confirmed: StrictBool
 
 
 class TrialInput(Experiment):
-    change: str = Field(min_length=1, max_length=300)
+    change: str = Field(default="", max_length=300)
+    setting: SliderTrial | None = None
 
 
 @app.post("/api/trials", status_code=201)
@@ -416,11 +439,50 @@ async def add_trial(trial: TrialInput):
         if key in runs and (runs[key]["demo"] or runs[key]["run_id"].startswith("sample-")):
             raise HTTPException(422, "Do not save synthetic examples to driving history.")
     comparison = compare_experiment(**runs)
-    if not trial.change.strip() or not comparison["comparable"]:
-        raise HTTPException(422, "A comparable pair and a change note are required.")
+    if not comparison["comparable"]:
+        raise HTTPException(422, "A comparable pair is required.")
+    if trial.setting:
+        if trial.intent != "setup" or "restored" not in runs:
+            raise HTTPException(422, "Collect A, B and a restored pass for a slider trial.")
+        s = trial.setting
+        try:
+            meta = validate_change(s.parameter, s.before, s.after, s.restored, trial.a.car.drivetrain)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        setting = {**s.model_dump(), **{k: meta[k] for k in ("unit", "name", "name_zh")}}
+        note = (
+            trial.change.strip()
+            or f"{meta['name_zh']} {s.before:g} → {s.after:g} → {s.restored:g} {meta['unit']}"
+        )
+        return await asyncio.to_thread(effects.save_measured, runs, comparison, setting, note)
+    if not trial.change.strip():
+        raise HTTPException(422, "A change note is required.")
     evidence = {**runs, **comparison}
     trial_id = await save_trial(trial.a.car.ordinal, trial.change.strip(), evidence)
     return {"id": trial_id}
+
+
+class TrialUse(BaseModel):
+    enabled: StrictBool
+
+
+@app.post("/api/trials/{trial_id}/use")
+def toggle_effect(trial_id: int, req: TrialUse):
+    try:
+        current = effects.trial_effects(trial_id, req.enabled)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if current is None:
+        raise HTTPException(404, "No verified trial with this ID.")
+    return current
+
+
+@app.get("/api/trials/{trial_id}/effects")
+def current_effect(trial_id: int):
+    current = effects.trial_effects(trial_id)
+    if current is None:
+        raise HTTPException(404, "No verified trial with this ID.")
+    return current
 
 
 @app.get("/api/trials")

@@ -37,8 +37,13 @@ A change AFTER slip may be a response. Steering is an input, not a road wheel an
 An axle slip flag alone is not a confirmed handling fault. Read dynamics.motion.state,
 dynamics.wheels and dynamics.priorities. |yaw rate|/forward speed measures body
 rotation per metre, not ideal yaw. Outward beta is not a tire slip angle.
-Use the first check before considering settings. Only suggest an actual slider step
-from attribution.adjustment after matched unchanged passes, never from one event.
+Use the first check before considering settings. After matched unchanged passes, use attribution.adjustment for a generic test.
+For measured effects call get_parameter_effects with a verified trial ID. Journal
+effects are snapshots. Check active groups, harms, coverage and sample sizes.
+Only recommend retesting a "recommend" group if the driver confirms the same
+starting value, profile and bend. Report the exact change, observed median and
+range, exit speed, other axle and missing measurements. Negative target_pp is an
+improvement in percentage points. Do not extrapolate or apply settings automatically.
 Read corner.benchmark for input-matched historical bends of this car and configuration.
 Check count, stored, ranges and current. Demo references are synthetic. Distinguish
 personal_test from generic advice. On personal_hold, profile_mismatch or unstable
@@ -292,6 +297,12 @@ async def get_tuning_trials(car_ordinal: int | None = None, limit: int = 5) -> d
     await init_db()
     rows = await list_trials(car_ordinal, max(1, min(limit, 20)))
     return {"count": len(rows), "trials": rows}
+
+
+@mcp.tool()
+def get_parameter_effects(trial_id: int) -> dict:
+    """Recalculate active A/B/A slider effects matched to a verified journal entry."""
+    return _fetch_api(f"/api/trials/{trial_id}/effects", {"error": "Check API and verified trial ID."})
 
 
 @mcp.resource("telemetry://live")

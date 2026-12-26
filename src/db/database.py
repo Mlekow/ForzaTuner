@@ -15,6 +15,7 @@ DB_PATH = Path(__file__).parent.parent.parent / "data" / "tunes.db"
 
 async def init_db() -> None:
     from .baselines import SCHEMA
+    from .effects import SCHEMA as EFFECT_SCHEMA
 
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
@@ -43,6 +44,7 @@ async def init_db() -> None:
             )
         """)
         await db.executescript(SCHEMA)
+        await db.executescript(EFFECT_SCHEMA)
         await db.commit()
 
 
@@ -122,7 +124,10 @@ async def list_trials(car_ordinal: int | None = None, limit: int = 20) -> list[d
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         rows = await db.execute_fetchall(
-            "SELECT * FROM trials WHERE (? IS NULL OR car_ordinal=?) ORDER BY id DESC LIMIT ?",
+            """SELECT t.*,e.enabled FROM trials t LEFT JOIN trial_effects e ON t.id=e.trial_id
+               WHERE (? IS NULL OR t.car_ordinal=?) ORDER BY t.id DESC LIMIT ?""",
             (car_ordinal, car_ordinal, limit),
         )
-        return [dict(row, evidence=json.loads(row["evidence"])) for row in rows]
+        return [
+            dict(row, enabled=bool(row["enabled"]), evidence=json.loads(row["evidence"])) for row in rows
+        ]

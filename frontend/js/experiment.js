@@ -81,7 +81,7 @@ const outcomes = {
   drift: ['两次基准差异较大', '暂时无法分离 B 的效果。先用原设定复跑。', 'Baseline changed'],
   tradeoff: [
     '侧滑减少，存在代价',
-    '再核对车轮纵滑、悬架行程、出弯速度和另一轴侧滑，暂不推荐保留 B。',
+    '再核对车轮纵滑、悬架行程、弯内最低速度、出弯速度、车身响应和另一轴侧滑，暂不推荐保留 B。',
     'Check the trade-off',
   ],
   candidate: ['值得继续验证', 'B 的目标轴侧滑占比低于两次 A。重复整组试验，并检查圈速。', 'Promising result'],
@@ -110,6 +110,7 @@ const timing = {
 function showDecision(out, result) {
   const decision = result.return_check || result.attribution;
   if (!decision || !outcomes[decision.status]) return;
+  if (!result.return_check && ['recommend', 'hold'].includes(result.effects?.status)) return;
   const [title, message, titleEn] = outcomes[decision.status];
   const tip = node('div', null, 'tip decision');
   const bar = decision.adjustment?.key === 'arb' ? decision.adjustment.axis + '_arb' : null;
@@ -117,7 +118,12 @@ function showDecision(out, result) {
     decision.adjustment?.axis === 'rear'
       ? tr('后轴侧滑重复出现', 'Repeated rear slip')
       : tr('前轴侧滑重复出现', 'Repeated front slip');
-  const prefix = decision.status === 'personal_test' && decision.adjustment ? repeated + ' · ' : '';
+  const prefix =
+    result.return_check && result.effects
+      ? tr('本组 · ', 'This trial · ')
+      : decision.status === 'personal_test' && decision.adjustment
+        ? repeated + ' · '
+        : '';
   const pair = { aa: 'A → A₂', ba: 'B → A₂', ab: 'A → B' }[decision.mismatch];
   tip.append(
     node('strong', (pair ? pair + ' · ' : '') + prefix + tr(title, titleEn)),
@@ -213,7 +219,8 @@ function showDecision(out, result) {
   out.append(tip);
 }
 
-function showEvidence(out, result, runs) {
+function showEvidence(out, result, runs, mode) {
+  trialEffects.render(out, result, mode);
   const main = node('div', null, 'evidence');
   showDecision(main, result);
   const deltas = node('div', null, 'deltas');
@@ -258,6 +265,10 @@ async function showCompare(intent, confirmed = false) {
   const note = intent ? $('change').value : pending?.change || '';
   form.hidden = true;
   form.reset();
+  $('change').required = true;
+  $('change').placeholder = tr(...$('change').dataset.placeholder.split('|'));
+  const editor = $('effect-editor');
+  editor.replaceChildren();
   $('change').value = note;
   panel.hidden = true;
   $('single-tip').hidden = false;
@@ -292,6 +303,7 @@ async function showCompare(intent, confirmed = false) {
   panel.hidden = false;
   guide.textContent = tr('下方查看同弯对照 ↓', 'Compare passes below ↓');
   if (pending) {
+    if (pending.setting && !current.demo) trialEffects.pending(editor, pending.setting);
     action(tr('结束复测', 'End return test'), cancelPending, 'cancel-restore');
     if (samePass(a, current) || samePass(b, current)) {
       out.append(
@@ -338,11 +350,23 @@ async function showCompare(intent, confirmed = false) {
     }
     $('single-tip').hidden = true;
     showEvidence(out, answer, runs);
-    if (!pending && answer.attribution.status === 'revert') {
+    const canPin = !pending && answer.attribution.status === 'revert';
+    let getSetting = () => null;
+    if (!current.demo && (canPin || runs.restored)) {
+      const sliders = await trialEffects.catalog();
+      if (seq !== comparisonId) return;
+      getSetting = trialEffects.editor(editor, sliders, runs, pending?.setting);
+    }
+    if (canPin) {
       action(
         tr('固定 B，准备恢复 A', 'Pin B for return test'),
         () => {
-          localStorage.setItem(pendingKey(), JSON.stringify({ b, change: $('change').value.trim() }));
+          const setting = getSetting();
+          if (setting === false) return;
+          localStorage.setItem(
+            pendingKey(),
+            JSON.stringify({ b, change: $('change').value.trim(), setting }),
+          );
           showCompare();
         },
         'lock-b',
@@ -354,16 +378,31 @@ async function showCompare(intent, confirmed = false) {
       button.disabled = false;
       form.onsubmit = async (event) => {
         event.preventDefault();
-        const change = $('change').value.trim();
+        const setting = getSetting();
+        if (setting === false) return;
+        if (setting && !runs.restored) {
+          $('lock-b').focus();
+          return notify(tr('先固定 B，再恢复 A 复测。', 'Pin B first, then restore A and repeat.'));
+        }
+        const change = $('change').value.trim() || (setting && trialEffects.describe(setting));
         if (!change) return notify(tr('请写下本次改动', 'Describe the change'));
         button.disabled = true;
         try {
-          await api('/api/trials', { ...runs, change });
+          const payload = { ...runs, change };
+          if (setting) {
+            const { parameter, before, after, restored, confirmed } = setting;
+            payload.setting = { parameter, before, after, restored, confirmed };
+          }
+          const saved = await api('/api/trials', payload);
           if (seq === comparisonId) {
             form.hidden = true;
             if (runs.restored) {
               localStorage.removeItem(pendingKey());
+              editor.replaceChildren();
               $('restore').replaceChildren();
+              out.replaceChildren();
+              showEvidence(out, { ...answer, ...saved, setting }, runs);
+              if (setting) out.scrollIntoView({ block: 'start' });
               $('pin').disabled = false;
             }
           }

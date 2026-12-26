@@ -213,6 +213,7 @@ async function reloadTrials() {
       const detail = node('details'),
         label = node('summary'),
         body = node('div', null, 'detail');
+      detail.dataset.trial = item.id;
       label.append(
         node(
           'span',
@@ -238,7 +239,13 @@ async function reloadTrials() {
         body.append(
           node('span', $('intent').querySelector('option[value="' + intent + '"]')?.textContent, 'tag'),
         );
-      showEvidence(body, item.evidence, item.evidence);
+      // Each snapshot may include several measured settings. Build charts and rows when opened.
+      detail.ontoggle = () => {
+        if (!detail.open) return;
+        detail.ontoggle = null;
+        showEvidence(body, item.evidence, item.evidence, 'snapshot');
+        trialEffects.history(body, item);
+      };
       detail.append(label, body);
       container.append(detail);
     }

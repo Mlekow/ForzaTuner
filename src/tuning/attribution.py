@@ -29,7 +29,7 @@ ADVICE = {
     "revert": "Restore A and repeat the same corner to check baseline drift.",
     "no_signal": "No clear separation from the original setup. Keep A and collect more passes.",
     "drift": "The repeat of A moved too much to isolate B. Repeat the baseline.",
-    "tradeoff": "Check wheelspin, suspension travel, exit speed and slip on the other axle before retaining B.",
+    "tradeoff": "Review wheelspin, suspension travel, speed, body response and opposite-axle slip before retaining B.",
     "candidate": "B reduced the target slip share versus both A passes. Repeat the sequence and check lap time.",
     "worse": "B increased the target slip share versus both A passes. Recheck with A.",
 }
@@ -196,6 +196,8 @@ def check_return(a, b, restored, ab, aa, ba):
         or (corners[1].get("dynamics") or {}).get("cause") in ("compression", "extension", "travel")
         or corners[1].get("travel_limit_ms", 0) >= 200
         or corners[1].get("test") == "travel"
+        or ab["delta"]["min_kmh"] < -3
+        or ba["delta"]["min_kmh"] > 3
         or ab["delta"]["exit_kmh"] < -2
         or ba["delta"]["exit_kmh"] > 2
         or any(ab["delta"][k] >= 5 or ba["delta"][k] <= -5 for k in (other, "both_pp"))

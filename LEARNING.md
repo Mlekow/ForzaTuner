@@ -22,7 +22,7 @@
 | 甲车 | 12.80 | 11.26–14.34 | 9.70 | 转动偏少。排除走线影响后，可只试前防倾杆 −1.0，复核能否回到原范围 |
 | 乙车 | 9.70 | 8.54–10.86 | 9.70 | 转动仍在常见范围，保留设定，先检查走线和手感 |
 
-样本不够时，工具仍可展示明确标注的通用试调量。两趟中任一趟已有历史区间，另一趟也必须给出同向支持，才能显示车型专属试调。基准过于分散、两趟配置名不符、记录待写入或重置后无法查询时，暂缓相关试调。**步长仍是保守的游戏试验值**，当前版本未学习某个滑块每变动一格会改变多少抓地力。
+样本不够时，工具仍可展示明确标注的通用试调量。两趟中任一趟已有历史区间，另一趟也必须给出同向支持，才能显示车型专属试调。基准过于分散、两趟配置名不符、记录待写入或重置后无法查询时，暂缓相关试调。日常基准只提供通用试验步长。另行保存的[单项 A/B/A 试验](EFFECTS.md)可以估计某个实际起止值的变化幅度与代价。两类样本分开使用。
 
 ## 每个弯如何贡献一次参考
 
@@ -72,7 +72,7 @@ uv run --frozen python -m unittest tests.test_learning tests.test_capture -v
 
 ## Storage and API
 
-Learning defaults to on in the local receiver. Each vehicle and profile retains up to 240 reference bends and 240 comparison-only summaries in `data/tunes.db`. Baseline tables store input and response summaries, without raw packets or world coordinates. Pausing freezes the reference set and keeps comparison summaries. A scoped reset clears that vehicle/profile’s baseline rows. Existing user-saved trials, JSON exports and browser pins remain separate. No public recordings are bundled or preloaded.
+Learning defaults to on in the local receiver. Each vehicle and profile retains up to 240 reference bends and 240 comparison-only summaries in `data/tunes.db`. Baseline tables store input and response summaries, without raw packets or world coordinates. Pausing freezes the reference set and keeps comparison summaries. A scoped reset clears that vehicle/profile’s baseline rows. Existing user-saved trials, their effect index, JSON exports and browser pins remain separate. Receiver summaries now include a comparison fingerprint and a compact 20-point response grid for matched slider trials. No public recordings are bundled or preloaded.
 
 - `GET /api/learning` shows the receiver’s current car, profile, saved count, mode and latest result. `POST /api/learning` accepts `label` and `enabled`. `POST /api/learning/reset` requires the current profile label, ordinal, class, PI and drivetrain. The selected name and mode persist across restarts.
 - Read `corner.benchmark` on review, analysis and MCP diagnosis. The assessment uses only prior bends. Demo history is synthetic and separate. Comparisons retrieve the recorded verdict using the vehicle, run ID and time interval. The server ignores submitted benchmark claims. Check `attribution.status` for `personal_test`, `personal_hold` or `profile_mismatch`. A setup step remains a manual experiment.

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from contextlib import contextmanager
 
+from src.tuning.effects import fingerprint
 from src.tuning.learning import MAX_BENDS, evaluate, extract, prepare_history
+from src.tuning.measurement import motion_grid
 
 from . import database
 
@@ -107,6 +110,7 @@ def record(run_id, frames, start, revision):
         return
     vehicle = vehicle_key(car)
     end = c["end_ms"]
+    receipt = {"at": time.time_ns(), "stamp": fingerprint(c), "grid": motion_grid(frames, c)}
     with _open() as db:
         db.execute("BEGIN IMMEDIATE")
         enabled, label, current = _config(db)
@@ -136,7 +140,7 @@ def record(run_id, frames, start, revision):
                 run_id,
                 start,
                 end,
-                json.dumps(result, ensure_ascii=False),
+                json.dumps({**result, "_trial": receipt}, ensure_ascii=False, separators=(",", ":")),
                 json.dumps(points, separators=(",", ":")) if result["accepted"] else None,
             ),
         )
@@ -159,4 +163,7 @@ def lookup(run_id, car):
                            WHERE run=? AND vehicle=?""",
             (run_id, vehicle_key(car)),
         ).fetchall()
-    return {(a, b): json.loads(verdict) for a, b, verdict in rows}
+    verdicts = {(a, b): json.loads(verdict) for a, b, verdict in rows}
+    for item in verdicts.values():
+        item.pop("_trial", None)
+    return verdicts
