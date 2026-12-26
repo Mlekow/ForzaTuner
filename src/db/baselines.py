@@ -99,7 +99,7 @@ def configure(label, enabled, reset_car=None):
         return revision + 1
 
 
-def record(run_id, frames, start, revision):
+def record(run_id, frames, start, revision, freeze=False):
     """Score against earlier history first. Ignore jobs superseded by pause, reset or relabel."""
     sample = extract(frames, start)
     if not sample:
@@ -131,7 +131,7 @@ def record(run_id, frames, start, revision):
         points, reason, history = prepare_history(
             start, end, points, reason, ((s, e, json.loads(payload)) for s, e, payload in rows)
         )
-        result = evaluate(c, probe, points, reason, history, label, enabled=bool(enabled))
+        result = evaluate(c, probe, points, reason, history, label, enabled=bool(enabled) and not freeze)
         db.execute(
             """INSERT INTO response_bends(vehicle,label,run,start_ms,end_ms,verdict,points)
                       VALUES(?,?,?,?,?,?,?)""",

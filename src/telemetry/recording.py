@@ -144,6 +144,7 @@ def _valid_metadata(info, path, stat):
         or info.get("mtime_ns") != stat.st_mtime_ns
         or info["active"] is not False
         or not isinstance(info["started_at"], str)
+        or datetime.fromisoformat(info["started_at"]).tzinfo is None
         or not isinstance(info["incomplete"], bool)
         or not (info["error"] is None or isinstance(info["error"], str))
         or not isinstance(info.get("index"), list)
@@ -236,13 +237,15 @@ class Recorder:
                 result["elapsed_ms"] = session.elapsed_ms()
             return result
 
-    def start(self) -> dict:
+    def start(self, *, validation: dict | None = None) -> dict:
         with self._control:
             if self._worker and self._worker.is_alive():
                 raise RuntimeError("A recording is already active")
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             path = self.directory / (uuid4().hex + ".fh6raw")
             session = _Session(path, self._queue_size)
+            if validation is not None:
+                session.meta["validation"] = validation
             stream = _create(path)
             try:
                 stream.write(_HEADER.pack(MAGIC, session.started_ns))
@@ -282,16 +285,36 @@ class Recorder:
                 session.meta["dropped"] += 1
                 session.meta["incomplete"] = True
 
-    def mark_run(self, run_id: str) -> None:
-        """Called on the same receive loop after live acceptance, never for rejected frames."""
+    def mark_stage(self, recording_id, expected, arm, value):
+        """Append a boundary on the datagram clock. Never move a previous mark."""
+        with self._lock:
+            session = self._session
+            if not session or not session.accepting or session.meta["id"] != recording_id:
+                raise RuntimeError("Recording changed")
+            plan = session.meta.get("validation")
+            if not plan or len(plan["markers"]) != expected:
+                raise RuntimeError("Validation stage changed")
+            if session.last_stamp < plan["markers"][-1]["ns"]:
+                raise RuntimeError("No data in this stage")
+            stamp = max(session.last_stamp + 1, time.monotonic_ns() - session.origin)
+            mark = {"ns": stamp, "arm": arm, "value": value}
+            # Replace the list so previously returned status snapshots stay immutable.
+            session.meta["validation"] = {**plan, "markers": [*plan["markers"], mark]}
+            # Preserve the ordering even if the host clock has coarse resolution.
+            session.last_stamp = stamp - 1
+        return self.status()
+
+    def mark_run(self, run_id: str) -> bool:
+        """Called on the same receive loop after live acceptance, return whether learning is frozen."""
         session = self._session
         if session is None or not session.accepting:
-            return
+            return False
         with self._lock:
             if session.accepting and session.last_arrival is not None:
                 if not session.runs or session.runs[-1][1] != run_id:
                     session.runs.append([session.last_arrival, run_id])
                 session.last_arrival = None
+            return "validation" in session.meta
 
     def stop(self) -> dict:
         with self._control:

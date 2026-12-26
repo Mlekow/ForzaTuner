@@ -1,4 +1,4 @@
-"""Count physical passages first. Only an intact detector result can qualify for A/A."""
+"""Count passages against a fixed template before scoring A/A or A/B/A trials."""
 
 from __future__ import annotations
 
@@ -52,6 +52,11 @@ def _crossings(gates, a, b, step):
 @dataclass
 class _Passage:
     segment: int
+    # Arrival brackets and interpolated host times use recording-relative ns.
+    first_ns: int
+    gate_start_ns: int
+    last_ns: int = 0
+    gate_end_ns: int = 0
     hits: dict[int, float] = field(default_factory=dict)
     gap: int = 0
     ambiguous: bool = False
@@ -71,11 +76,11 @@ def _passages(replay, gates, duration):
     # the next approach. A brief loss of lateral G never changes this state.
     for n, segment in enumerate(replay.segments):
         pending = previous = None
-        for _, f in replay.iter_frames(n, segment.start_ms, segment.end_ms):
+        for ns, f in replay.iter_frames(n, segment.start_ms, segment.end_ms):
             point = (f.position_x, f.position_y, f.position_z)
             stamp = f.timestamp_ms
             if previous is not None:
-                last, a = previous
+                last, a, last_ns = previous
                 dt = stamp - last
                 if pending and stamp - pending.end > duration:
                     yield pending
@@ -86,7 +91,7 @@ def _passages(replay, gates, duration):
                 if step > 2 + 0.16 * dt:  # do not traverse gates on a position reset
                     if pending:
                         pending.jump = True
-                    previous = stamp, point
+                    previous = stamp, point, ns
                     continue
                 for i, fraction in _crossings(gates, a, point, step):
                     at = last + fraction * dt
@@ -97,13 +102,15 @@ def _passages(replay, gates, duration):
                         else:
                             pending.ambiguous = True
                             continue
+                    gate_ns = last_ns + round((ns - last_ns) * fraction)
                     if pending is None:
-                        pending = _Passage(n, gap=dt)
+                        pending = _Passage(n, last_ns, gate_ns, gap=dt)
+                    pending.last_ns, pending.gate_end_ns = ns, gate_ns
                     pending.hits[i] = at
                     if i == 4:
                         yield pending
                         pending = None
-            previous = stamp, point
+            previous = stamp, point, ns
         if pending:
             yield pending
 
@@ -180,7 +187,8 @@ def _canonical(replay, index, reasons, signals):
     n, c = replay.bends[index]
     s = replay.segments[n]
     start, end = c["start_ms"], c["end_ms"]
-    frames = [f for _, f in replay.iter_frames(n, max(s.start_ms, start - CONTEXT_MS), end + CONTEXT_MS)]
+    samples = list(replay.iter_frames(n, max(s.start_ms, start - CONTEXT_MS), end + CONTEXT_MS))
+    frames = [f for _, f in samples]
     gap = max(
         (b.timestamp_ms - a.timestamp_ms for a, b in pairwise(frames) if a.timestamp_ms <= end),
         default=0,
@@ -190,7 +198,7 @@ def _canonical(replay, index, reasons, signals):
     )
     if not corner:
         reasons.append("ambiguous")
-        return None, gap
+        return None, gap, samples
     # A threshold dip can leave a stub below the detector's minimum duration.
     # Do not silently promote the remaining part to a complete passage.
     side = 1 if c["direction"] == "right" else -1
@@ -198,6 +206,14 @@ def _canonical(replay, index, reasons, signals):
         reasons.append("split")
     if not corner["profile"]["approach"]:
         reasons.append("approach")
+    # A missing slip channel can masquerade as a complete cure on B, or
+    # hide a cost on the opposite axle. Check only scored intervals, never
+    # the straight or the zero-duration last sample. Quiet values are valid.
+    slip = [f.tire_slip_angle for f in frames if start <= f.timestamp_ms < end]
+    if not any(s.fl for s in slip) or not any(s.fr for s in slip):
+        reasons.append("slip_front_missing")
+    if not any(s.rl for s in slip) or not any(s.rr for s in slip):
+        reasons.append("slip_rear_missing")
     if any(not _clean(f) for f in frames if f.timestamp_ms < start) and "disturbed" not in reasons:
         reasons.append("disturbed")
     if "disturbed" in reasons:
@@ -211,13 +227,17 @@ def _canonical(replay, index, reasons, signals):
                 if start <= frame.timestamp_ms <= end and speed_mismatch(frame):
                     signals["speed_channel"] = frame.timestamp_ms - start
                     break
-    return {
-        "run_id": s.run_id,
-        "recorded_us": s.recorded_us,
-        "car": s.car,
-        "demo": False,
-        "corner": corner,
-    }, gap
+    return (
+        {
+            "run_id": s.run_id,
+            "recorded_us": s.recorded_us,
+            "car": s.car,
+            "demo": False,
+            "corner": corner,
+        },
+        gap,
+        samples,
+    )
 
 
 def discover_visits(replay: Replay, target_index: int) -> list[dict]:
@@ -226,16 +246,27 @@ def discover_visits(replay: Replay, target_index: int) -> list[dict]:
     A missing or fragmented turn occupies a slot but never gets a synthetic
     corner. The selected bend is a geographic template, not a trial start.
     """
-    if type(target_index) is not int or not 0 <= target_index < len(replay.bends):
+    rows = [row for row, _, _ in iter_visits(replay, target_index, replay)]
+    if all(target_index not in row["fragments"] for row in rows):
+        raise ValueError("Reference bend does not traverse the position gates")
+    return rows
+
+
+def iter_visits(reference_replay: Replay, target_index: int, replay: Replay):
+    """Yield rows, crossings and bounded canonical samples from the searched replay.
+
+    The template comes only from reference_replay. A trial may have no intact
+    bends at all, so do not require or select a second template in that file.
+    """
+    if type(target_index) is not int or not 0 <= target_index < len(reference_replay.bends):
         raise ValueError("No such reference bend")
-    target_segment, target = replay.bends[target_index]
-    reference = replay.segments[target_segment]
+    target_segment, target = reference_replay.bends[target_index]
+    reference = reference_replay.segments[target_segment]
     car = reference.car
     if template_key(reference.run_id, car, target) is None:
         raise ValueError("Select a complete, clean bend with a usable position profile")
     gates = list(_gates(target["profile"]["points"]))
     duration = target["end_ms"] - target["start_ms"]
-    rows = []
     for group in _attempts(replay, gates, duration):
         p = group[0]
         s = replay.segments[p.segment]
@@ -262,6 +293,7 @@ def discover_visits(replay: Replay, target_index: int) -> list[dict]:
         offset = round(p.start) - s.start_ms
         gate_ms = max_m = run = None
         signals = {}
+        samples = []
         gap = max(t.gap for t in group)
         if len(group) > 1 or len(fragments) > 1:
             reasons.append("split")
@@ -274,7 +306,7 @@ def discover_visits(replay: Replay, target_index: int) -> list[dict]:
             match = geometry_match(target, c)
             reasons.extend(match["reasons"])
             max_m = match["max_m"]
-            run, context_gap = _canonical(replay, index, reasons, signals)
+            run, context_gap, samples = _canonical(replay, index, reasons, signals)
             gap = max(gap, context_gap)
         if count < 5 or len(group) > 1:
             reasons.append("partial")
@@ -282,7 +314,7 @@ def discover_visits(replay: Replay, target_index: int) -> list[dict]:
             gate_ms = round(p.end - p.start, 2)
         if gap > SAMPLE_GAP_MS:
             reasons.append("gap")
-        rows.append(
+        yield (
             {
                 "index": index,
                 "segment": p.segment,
@@ -295,8 +327,7 @@ def discover_visits(replay: Replay, target_index: int) -> list[dict]:
                 "signals_ms": signals,
                 "gates": [i for trace in group for i in trace.hits],
                 "max_gap_ms": gap,
-            }
+            },
+            group,
+            samples,
         )
-    if all(target_index not in row["fragments"] for row in rows):
-        raise ValueError("Reference bend does not traverse the position gates")
-    return rows

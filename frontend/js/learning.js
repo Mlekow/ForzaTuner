@@ -14,7 +14,7 @@ let learning = null,
   learnRequest = 0;
 
 function learningControls() {
-  const inactive = !learning || learningBusy;
+  const inactive = !learning || learningBusy || learning.validation_frozen === true;
   const saved = learning?.label === profileLabel.value.trim();
   profileLabel.disabled = inactive;
   $('profile-apply').disabled = inactive || saved || !profileLabel.value.trim();
@@ -29,8 +29,12 @@ function showLearning(data, applied) {
     $('profile-list').replaceChildren(...profiles.map((name) => new Option(name, name)));
   }
   learning = data;
-  $('learn-state').className = enabled ? 'learning-on' : '';
-  $('learn-state').textContent = enabled ? tr('自动学习', 'Auto learning') : tr('已暂停', 'Paused');
+  $('learn-state').className = enabled && !data.validation_frozen ? 'learning-on' : '';
+  $('learn-state').textContent = data.validation_frozen
+    ? tr('A/B/A · 暂停学习', 'A/B/A · Paused')
+    : enabled
+      ? tr('自动学习', 'Auto learning')
+      : tr('已暂停', 'Paused');
   $('learn-scope').textContent =
     (car ? '#' + car.ordinal + ' · ' + car.class + ' ' + car.pi + ' · ' + car.drivetrain + ' / ' : '') +
     label;

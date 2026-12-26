@@ -20,6 +20,7 @@ uv run --frozen python main.py
 - **车型基准**　连接后默认自动学习，在实时遥测中展开「车型基准」即可暂停、切换配置或重置本车基准。累计至少 5 个相似的历史弯后，复盘会对照这辆车平时的转动和向外偏角。正式试调前先暂停学习。更换同 PI 的调校、辅助或轮胎时切换配置名。[查看实录验证与原理](LEARNING.md)。
 - **接入游戏**　在「设置 → HUD 和游戏玩法」开启 Data Out。同机填 `127.0.0.1`、UDP 端口 `20777`，开始驾驶。无需预先运行管理员脚本。
 - **同弯 A/A 自动复测**　原设定不变，连续录 12 趟。停止后自动按位置找弯、按经过顺序配对。核对剔除原因、驾驶差异、自然波动与诊断一致性，确认控制条件后查看能否进入单参数 A/B/A。[下一轮怎么跑](AA.md)。
+- **同弯 A/B/A 调校验证**　A/A 通过后，登记一个参数的原值与试调值，分三组再跑 9 趟。工具用 A/A 自然波动核对改善幅度、另一轴侧滑、速度和固定路段用时，给出保留 B、恢复 A 或暂用 A 的建议。[录制步骤与判据](ABA.md)。
 - **长时间录制与回放**　点「开始录制」，连续跑多趟，停止后打开录像。按原始帧回放、调速或逐帧查看。固定 A 后按五个三维位置点自动查找后续同弯，显示驾驶条件差异和门槛。详见[录制与复测指南](RECORDING.md)。
 - **弯道复盘**　截取最近 10、15、30、60、180 或 300 秒，点选弯道，拖动曲线查同一时刻的四轮状态。点击「定位持续侧滑」对照松刹、收油和侧滑的先后。
 - **推头和甩尾**　对比侧滑前后各 200 ms 的转向、横摆和速度方向，再看四轮纵滑、轮速与悬架行程。试试「样例 A → 02 左弯 → 固定为 A → 复跑 A」，看看为什么需要先分清后轮单独空转和两轮一起滑。
@@ -40,6 +41,8 @@ ForzaTuner is a local FH6 telemetry dashboard, setup calculator and corner revie
 4. Select a time window, choose **Review drive**, then inspect a bend. Compare an unchanged repeat before testing one setup change. Declare what changed in B, pin it, restore A in the game and capture another pass. Save a note alongside the three results. **Setups** contains your local baseline presets and recorded comparisons.
 
 For a [same-corner A/A check](AA.md), record 12 passes with one unchanged setup. Stopping or reopening the recording pairs consecutive passages by location and arrival order. Review exclusions, control differences, variability and diagnosis agreement. Verify the course and conditions before planning a new A/B/A trial.
+
+For [guided A/B/A validation](ABA.md), start from a qualified A/A report. Mark the actual setting before each pass in a new recording. Run at least three independent A₁ → B → A₂ groups. The report compares B with both controls and the measured A/A variation, flags costs and recommends whether to keep B, restore A or collect more evidence.
 
 Use **Start recording** to keep the original datagrams locally across multiple passes. Stop, open the recording, select a complete bend and **Pin as A**. The dashboard finds later visits by five XYZ landmarks. Review the input checks separately. Playback supports frame stepping and variable speed. The rolling review window covers up to 300 seconds. See [recording and replay](RECORDING.md).
 

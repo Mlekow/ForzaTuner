@@ -96,6 +96,8 @@ def timeline(recording_id: str, request: IndexRequest):
     with _errors():
         replay = open_replay(recorder, recording_id)
         reference = request.reference.model_dump() if request.reference else None
+        if replay.info.get("validation") is not None:
+            return JSONResponse(replay.timeline(reference))
         return JSONResponse(
             {**replay.timeline(reference), "aa_targets": suggest_targets(replay, reference)}
         )
@@ -164,18 +166,28 @@ def _visit_keys(replay, visits, target):
         yield key
 
 
-def _aa_report(recording_id, request):
-    replay = open_replay(recorder, recording_id)
-    with _scan_lock:
-        rows = _discover(replay, request.target)
-    keys = list(_visit_keys(replay, rows, request.target))
+def capture_quality(replay):
     meta = replay.info
     recovered = any(s.run_id.startswith("replay-") for s in replay.segments)
     integrity = not (
         recovered or meta["incomplete"] or meta["dropped"] or meta["error"] or replay.invalid
     )
+    return integrity, {
+        "incomplete": meta["incomplete"],
+        "dropped": meta["dropped"],
+        "invalid": replay.invalid,
+        "ignored": replay.ignored,
+        "recovered": recovered,
+    }
+
+
+def annotated_visits(replay, rows, target, request):
+    recording_id = replay.id
+    keys = list(_visit_keys(replay, rows, target))
+    _, quality = capture_quality(replay)
+    recovered = quality["recovered"]
     if isinstance(request, LabelRequest):
-        if recovered or meta["incomplete"]:
+        if recovered or quality["incomplete"]:
             raise RuntimeError("Recovered recordings are read only")
         if request.visit_id not in keys:
             raise ValueError("Visit not found in this recording and target")
@@ -189,6 +201,7 @@ def _aa_report(recording_id, request):
     visits = deepcopy(rows)
     history = {}
     for key, v in zip(keys, visits, strict=True):
+        v["visit_id"] = key
         v["label"] = notes.get(key)
         run = v["run"]
         if run and not run["run_id"].startswith("replay-"):
@@ -199,31 +212,42 @@ def _aa_report(recording_id, request):
             if result:
                 c["benchmark"] = result
 
-    analysis = analyze_aa(visits, confirmed=request.confirmed, integrity=integrity)
-    for key, v in zip(keys, analysis["visits"], strict=True):
-        v["visit_id"] = key
+    return visits
+
+
+def describe_visits(analysis, visits):
+    for source, v in zip(visits, analysis["visits"], strict=True):
+        v["visit_id"] = source.get("visit_id")
         v["label_scope"] = "passage" if v["fragments"] else "template"
-    for record in [analysis["diagnosis"], *analysis["visits"]]:
-        if record["cause"] in CHECKS:
+    for record in [analysis.get("diagnosis", {}), *analysis["visits"]]:
+        if record.get("cause") in CHECKS:
             record["cause_zh"] = CHECKS[record["cause"]][0]
+
+
+def aa_evidence(replay, request):
+    if replay.info.get("validation") is not None:
+        raise ValueError("A tuning trial cannot serve as an unchanged baseline")
+    with _scan_lock:
+        rows = _discover(replay, request.target)
+    visits = annotated_visits(replay, rows, request.target, request)
+    integrity, quality = capture_quality(replay)
+    analysis = analyze_aa(visits, confirmed=request.confirmed, integrity=integrity)
+    describe_visits(analysis, visits)
     seg, bend = replay.bends[request.target]
-    return JSONResponse(
-        {
-            "schema": "forzatuner-aa-v1",
-            "recording_id": recording_id,
-            "target_index": request.target,
-            "car": replay.segments[seg].car,
-            "direction": bend["direction"],
-            "capture": {
-                "incomplete": meta["incomplete"],
-                "dropped": meta["dropped"],
-                "invalid": replay.invalid,
-                "ignored": replay.ignored,
-                "recovered": recovered,
-            },
-            **analysis,
-        }
-    )
+    return {
+        "schema": "forzatuner-aa-v1",
+        "recording_id": replay.id,
+        "target_index": request.target,
+        "car": replay.segments[seg].car,
+        "direction": bend["direction"],
+        "capture": quality,
+        **analysis,
+    }, visits
+
+
+def _aa_report(recording_id, request):
+    replay = open_replay(recorder, recording_id)
+    return JSONResponse(aa_evidence(replay, request)[0])
 
 
 @router.post("/api/recordings/{recording_id}/aa")
