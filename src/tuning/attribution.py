@@ -12,6 +12,9 @@ from .inputs import BINS
 from .priorities import repeat_setting, repeated_pattern
 
 ADVICE = {
+    "personal_test": "Two passes differ from this car's comparable reference bends in the same direction. Check the part and test one change, then restore A.",
+    "personal_hold": "The repeated symptom lacks consistent support from the car's own baseline. Keep settings and recheck conditions.",
+    "profile_mismatch": "The baseline profiles differ. Repeat with the same setup, assists, tires and profile.",
     "setup_test": "After the driving check, try only the listed adjustment if adjustable. Restore A and compare.",
     "motion": "No consistent chassis response across unchanged runs. Check the slip windows before changing setup.",
     "missing": "Capture a new reference with a full input profile and known temperatures.",
@@ -84,7 +87,11 @@ def assess_pair(x, y, delta, cautions, intent, drivetrain):
         flags.append("entry")
     flags.extend(k for k in ("entry_temp_c", "duration") if k in cautions)
     changed = bool(changes or {"throttle_pct", "brake_pct"}.intersection(cautions))
-    if flags:
+    references = [c.get("benchmark") or {} for c in (x, y)]
+    mismatch = len({ref.get("label") for ref in references if ref.get("label")}) > 1
+    if mismatch and intent != "setup":
+        status = "profile_mismatch"
+    elif flags:
         status = "conditions"
     elif changed:
         status = "driver" if intent == "driver" else "inputs"
@@ -95,6 +102,17 @@ def assess_pair(x, y, delta, cautions, intent, drivetrain):
             status = "hold"
             if adjustment:
                 status = adjustment["axis"] + "_arb" if adjustment["key"] == "arb" else "setup_test"
+                # A mature baseline may veto a generic step. It never invents
+                # a component, unlocks a single pass or increases the step.
+                expected = "push" if adjustment["axis"] == "front" else "rotation"
+                if any(ref.get("ranges") or ref.get("status") == "pending" for ref in references):
+                    if all(ref.get("status") == expected for ref in references):
+                        status = "personal_test"
+                        adjustment["prior_matches"] = [ref["count"] for ref in references]
+                        adjustment["reference_ranges"] = references[0]["ranges"]
+                    else:
+                        status = "personal_hold"
+                        adjustment = None
         elif len(events) == 2 and any(
             (c.get("dynamics") or {}).get("motion", {}).get("state") != "supported" for c in (x, y)
         ):
@@ -109,7 +127,7 @@ def assess_pair(x, y, delta, cautions, intent, drivetrain):
         status,
         intent=intent,
         adjustment=adjustment,
-        matched=not flags and not changed,
+        matched=not flags and not changed and status != "profile_mismatch",
         changes=changes,
         flags=flags,
         max_path_gap_m=round(gap, 1),
@@ -124,6 +142,8 @@ def check_return(a, b, restored, ab, aa, ba):
             return _decision(
                 check["status"], mismatch=pair, flags=check["flags"], changes=check["changes"]
             )
+    if aa["attribution"]["status"] == "personal_hold":
+        return _decision("personal_hold", mismatch="aa")
     corners = [r["corner"] for r in (a, b, restored)]
     axis = (corners[0].get("event") or {}).get("axis")
     original = corners[0].get("dynamics") or {}

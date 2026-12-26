@@ -139,6 +139,7 @@ function selectCorner(i) {
   $('experiment').hidden = true;
   $('ab').hidden = !c;
   renderDynamics(c);
+  renderBenchmark(c);
   finding.replaceChildren();
   if (!c) {
     held = null;

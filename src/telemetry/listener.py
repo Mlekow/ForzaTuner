@@ -21,6 +21,7 @@ class TelemetryListener:
         self._packets_parsed = 0
         self._last_size = None
         self._error = None
+        self.on_frame = None
 
     async def start(self) -> None:
         loop = asyncio.get_running_loop()
@@ -42,7 +43,9 @@ class TelemetryListener:
                     frame = parse_packet(data)
                     if frame is not None:
                         self._packets_parsed += 1
-                        store.update(frame)
+                        run_id = store.update(frame)
+                        if run_id and self.on_frame:
+                            self.on_frame(run_id, frame)
         except OSError as exc:
             self._error = str(exc)
             logger.error("FH6 UDP receiver stopped: %s", exc)

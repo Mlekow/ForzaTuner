@@ -7,14 +7,16 @@
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/static/css/style.css?v=7" />
     <link rel="stylesheet" href="/static/css/motion.css?v=7" />
+    <link rel="stylesheet" href="/static/css/learning.css?v=8" />
     <script defer src="/static/js/i18n.js?v=7"></script>
     <script defer src="/static/js/websocket.js?v=7"></script>
     <script defer src="/static/js/charts.js?v=7"></script>
-    <script defer src="/static/js/dashboard.js?v=7"></script>
+    <script defer src="/static/js/dashboard.js?v=8"></script>
     <script defer src="/static/js/input-chart.js?v=7"></script>
     <script defer src="/static/js/motion.js?v=7"></script>
-    <script defer src="/static/js/review.js?v=7"></script>
-    <script defer src="/static/js/experiment.js?v=7"></script>
+    <script defer src="/static/js/learning.js?v=8"></script>
+    <script defer src="/static/js/review.js?v=8"></script>
+    <script defer src="/static/js/experiment.js?v=8"></script>
     <script defer src="/static/js/calculator.js?v=7"></script>
   </head>
   <body>
@@ -74,6 +76,55 @@
             </div>
           </div>
         </div>
+        <details id="learning">
+          <summary>
+            <strong data-en="Car baseline">车型基准</strong>
+            <span id="learn-state" data-en="Connecting">正在连接</span>
+            <span id="learn-scope"></span>
+            <span id="learn-stored"></span>
+            <span id="learn-last" class="fine"></span>
+            <span class="learn-settings" data-en="Settings">管理</span>
+          </summary>
+          <div class="learn-options">
+            <div>
+              <form id="profile-form">
+                <label for="profile-label" data-en="Profile">配置名称</label>
+                <input
+                  id="profile-label"
+                  list="profile-list"
+                  maxlength="32"
+                  required
+                  disabled
+                  autocomplete="off"
+                  data-placeholder="如 干地手柄|e.g. Dry, controller"
+                />
+                <datalist id="profile-list"></datalist>
+                <button id="profile-apply" disabled data-en="Apply">应用</button>
+              </form>
+              <p
+                class="fine"
+                data-en="This name and learning mode apply to all cars. Samples stay separate by car, class, PI and drivetrain. Use another name for different tires, assists, weather or same-PI setups."
+              >
+                配置名和学习开关对所有车生效。按车型、级别、PI 和驱动分别存储。更换同 PI
+                调校、轮胎、辅助或天气时，请切换配置名。
+              </p>
+            </div>
+            <div>
+              <div class="learn-actions">
+                <button type="button" id="learn-toggle" disabled data-en="Pause learning">暂停学习</button>
+                <button type="button" id="learn-reset" disabled data-en="Reset this profile">
+                  清空本车此配置
+                </button>
+              </div>
+              <p
+                class="fine"
+                data-en="Stored locally. Pause before a setup trial to freeze the baseline. Comparison summaries are still saved. Resume after restoring A."
+              >
+                样本保存在本地。试调前暂停学习，固定基准，仍会保存对照摘要。还原 A 后再恢复学习。
+              </p>
+            </div>
+          </div>
+        </details>
         <div id="help" class="guide">
           <div class="guide-icon">
             <svg viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5" /></svg>
@@ -150,6 +201,7 @@
               <button class="primary" data-en="Save trial">保存对照</button>
             </form>
           </article>
+          <article class="panel" id="benchmark" hidden></article>
           <article class="panel" id="dynamics" hidden></article>
           <article class="panel chassis">
             <div class="section-title">

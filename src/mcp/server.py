@@ -39,6 +39,10 @@ dynamics.wheels and dynamics.priorities. |yaw rate|/forward speed measures body
 rotation per metre, not ideal yaw. Outward beta is not a tire slip angle.
 Use the first check before considering settings. Only suggest an actual slider step
 from attribution.adjustment after matched unchanged passes, never from one event.
+Read corner.benchmark for input-matched historical bends of this car and configuration.
+Check count, stored, ranges and current. Demo references are synthetic. Distinguish
+personal_test from generic advice. On personal_hold, profile_mismatch or unstable
+history, hold the setup. A learning baseline cannot validate an outcome or a part.
 Use one setting at a time and state the axle, unit, rollback and what would disprove it.
 If inputs differ or evidence is missing, repeat before isolating the setup. A candidate
 in A/B/A is provisional. Never claim a faster lap from a slip change alone.

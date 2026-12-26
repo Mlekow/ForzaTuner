@@ -28,7 +28,7 @@ def _segments(frames, start, end):
             yield a, b, left, right
 
 
-def _average(group, start, side):
+def motion_average(group, start, side):
     stop = start + WINDOW_MS
     totals = [0.0] * len(CHANNELS)
     covered = count = 0
@@ -98,10 +98,10 @@ def body_response(group: list[TelemetryData], corner: dict) -> dict:
         return unavailable("slip")
     onset = corner["start_ms"] + event["offset_ms"]
     side = 1 if corner["direction"] == "right" else -1
-    pre, why, err0 = _average(group, onset - WINDOW_MS, side)
+    pre, why, err0 = motion_average(group, onset - WINDOW_MS, side)
     if why:
         return unavailable(why)
-    post, why, err1 = _average(group, onset, side)
+    post, why, err1 = motion_average(group, onset, side)
     if why:
         return unavailable(why)
     yaw = [

@@ -34,6 +34,21 @@ $('clear').onclick = () => {
 $('intent').onchange = () => showCompare($('intent').value);
 
 const outcomes = {
+  personal_hold: [
+    '本车基准未能印证',
+    '症状已复现，但历史响应不足以支持这项调整。保留设定，复核本车基准与驾驶条件。',
+    'Check against the car baseline',
+  ],
+  profile_mismatch: [
+    '配置名称不同',
+    '确认两趟使用相同的调校、辅助和轮胎，选择相同配置后复跑。',
+    'Different driving profiles',
+  ],
+  personal_test: [
+    '本车基准支持试调',
+    '核对游戏内零件和原值，只试下列一项，再恢复原设定复测。',
+    'One test supported by the car baseline',
+  ],
   setup_test: ['只试一项调校', '确认已排除操作干扰、零件可调，再尝试下列改动。', 'One setup experiment'],
   motion: [
     '车身响应未能印证',
@@ -97,11 +112,42 @@ function showDecision(out, result) {
   if (!decision || !outcomes[decision.status]) return;
   const [title, message, titleEn] = outcomes[decision.status];
   const tip = node('div', null, 'tip decision');
+  const bar = decision.adjustment?.key === 'arb' ? decision.adjustment.axis + '_arb' : null;
+  const repeated =
+    decision.adjustment?.axis === 'rear'
+      ? tr('后轴侧滑重复出现', 'Repeated rear slip')
+      : tr('前轴侧滑重复出现', 'Repeated front slip');
+  const prefix = decision.status === 'personal_test' && decision.adjustment ? repeated + ' · ' : '';
   const pair = { aa: 'A → A₂', ba: 'B → A₂', ab: 'A → B' }[decision.mismatch];
   tip.append(
-    node('strong', (pair ? pair + ' · ' : '') + tr(title, titleEn)),
+    node('strong', (pair ? pair + ' · ' : '') + prefix + tr(title, titleEn)),
     node('p', tr(message, decision.advice)),
   );
+  if (decision.adjustment?.reference_ranges) {
+    const { q, beta } = decision.adjustment.reference_ranges;
+    const band = (r) => fmt(r.low, 2) + '–' + fmt(r.high, 2);
+    tip.append(
+      node(
+        'div',
+        tr('复测相近输入时，对照 A 的本车范围', 'Recheck at matched inputs against A’s reference range'),
+        'fine',
+      ),
+      row(tr('横摆 / 距离', 'Yaw / distance'), band(q) + ' rad/km'),
+    );
+    if (decision.adjustment.axis === 'rear')
+      tip.append(row(tr('向外偏角', 'Outward angle'), band(beta) + '°'));
+  } else if (decision.adjustment) {
+    tip.append(
+      node(
+        'p',
+        tr(
+          '通用试调量，尚无足够的本车相似弯道作验证。',
+          'Generic step. Not enough comparable bends for this car yet.',
+        ),
+        'fine',
+      ),
+    );
+  }
   if (decision.flags?.includes('entry') && !pair) {
     tip.append(
       node(
@@ -154,7 +200,15 @@ function showDecision(out, result) {
       row(tr('B − 两次 A 均值', 'B − mean of A'), signed(decision.change_pp) + tr(' 个百分点', ' pp')),
     );
   }
-  if (['front_arb', 'rear_arb'].includes(decision.status)) arbTarget(tip, decision.status);
+  if (bar && decision.status === 'personal_test') {
+    tip.append(
+      node(
+        'p',
+        bar === 'front_arb' ? tr('前防倾杆 −1.0', 'Front ARB −1.0') : tr('后防倾杆 −1.0', 'Rear ARB −1.0'),
+      ),
+    );
+    arbTarget(tip, bar);
+  } else if (['front_arb', 'rear_arb'].includes(decision.status)) arbTarget(tip, decision.status);
   else if (decision.adjustment) settingTarget(tip, decision.adjustment);
   out.append(tip);
 }

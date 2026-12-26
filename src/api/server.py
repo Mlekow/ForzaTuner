@@ -16,6 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, FiniteFloat, model_validator
 
 from src.api.evidence import Bias, Dynamics, restore_evidence
+from src.api.learning import LiveLearning, attach, hydrate
+from src.db import baselines
 from src.db.database import (
     delete_tune,
     get_tune,
@@ -67,6 +69,10 @@ listener = TelemetryListener(port=20777)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator:
     await init_db()
+    learning = LiveLearning((await asyncio.to_thread(baselines.status))["revision"])
+    app.state.learning = learning
+    listener.on_frame = learning.receive
+    worker = asyncio.create_task(learning.work())
     tasks = [asyncio.create_task(listener.start()), asyncio.create_task(_broadcast_loop())]
     try:
         yield
@@ -75,6 +81,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        listener.on_frame = None
+        await learning.queue.put(None)
+        await worker
+        del app.state.learning
 
 
 def _live_message(window: Window) -> dict:
@@ -208,18 +218,18 @@ async def calculate_tune(req: TuneRequest):
 
 @app.get("/api/tune/analyze")
 def analyze(seconds: Seconds = 10):
-    return review(store.snapshot(seconds))
+    return attach(review(store.snapshot(seconds)))
 
 
 @app.get("/api/tune/diagnose")
 def diagnose(seconds: Seconds = 15):
-    return review(store.snapshot(seconds), structured=True)
+    return attach(review(store.snapshot(seconds), structured=True))
 
 
 @app.get("/api/tune/review")
 def corner_review(seconds: Seconds = 15, sample: Literal["a", "b", "c", "a2"] | None = None):
     window = sample_window(sample) if sample else store.snapshot(seconds)
-    return review(window, trace=True, sample=sample)
+    return attach(review(window, trace=True, sample=sample))
 
 
 class Vehicle(BaseModel):
@@ -228,6 +238,54 @@ class Vehicle(BaseModel):
     pi: int
     drivetrain: str
     car_class: str = Field(alias="class")
+
+
+class LearningSettings(BaseModel):
+    label: str = Field(min_length=1, max_length=32)
+    enabled: bool
+
+
+class ClearBaseline(Vehicle):
+    label: str = Field(min_length=1, max_length=32)
+
+
+def _car():
+    f = store.get_latest()
+    return f.to_dict()["car"] if f and f.car_ordinal > 0 else None
+
+
+@app.get("/api/learning")
+def learning_status():
+    current = baselines.status(_car())
+    if getattr(app.state, "learning", None) and app.state.learning.error:
+        current["last"] = "error"
+    return current
+
+
+async def _change(label, enabled, reset=None):
+    if not label.strip() or not label.isprintable():
+        raise HTTPException(422, "Use a visible profile label")
+    try:
+        if learner := getattr(app.state, "learning", None):
+            await learner.change(label.strip(), enabled, reset)
+        else:
+            await asyncio.to_thread(baselines.configure, label.strip(), enabled, reset)
+    except ValueError as exc:
+        raise HTTPException(409, "Active profile changed") from exc
+    return await asyncio.to_thread(learning_status)
+
+
+@app.post("/api/learning")
+async def set_learning(req: LearningSettings):
+    return await _change(req.label, req.enabled)
+
+
+@app.post("/api/learning/reset")
+async def clear_baseline(req: ClearBaseline):
+    car = _car()
+    if not car or baselines.vehicle_key(car) != baselines.vehicle_key(req.model_dump(by_alias=True)):
+        raise HTTPException(409, "Active vehicle changed")
+    return await _change(req.label, False, car)
 
 
 class LossTimes(BaseModel):
@@ -343,7 +401,8 @@ class Experiment(BaseModel):
 
 @app.post("/api/tune/compare")
 async def compare(experiment: Experiment):
-    return compare_experiment(**experiment.runs())
+    runs = await asyncio.to_thread(hydrate, experiment.runs())
+    return compare_experiment(**runs)
 
 
 class TrialInput(Experiment):
@@ -352,7 +411,7 @@ class TrialInput(Experiment):
 
 @app.post("/api/trials", status_code=201)
 async def add_trial(trial: TrialInput):
-    runs = trial.runs()
+    runs = await asyncio.to_thread(hydrate, trial.runs())
     for key in ("a", "b", "restored"):
         if key in runs and (runs[key]["demo"] or runs[key]["run_id"].startswith("sample-")):
             raise HTTPException(422, "Do not save synthetic examples to driving history.")

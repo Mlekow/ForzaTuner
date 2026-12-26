@@ -40,7 +40,8 @@ class TelemetryStore:
         self._history_ms = int(history_seconds * 1000)
         self._history: deque[TelemetryData] = deque(maxlen=max(1, int(history_seconds * fps)))
 
-    def update(self, data: TelemetryData) -> None:
+    def update(self, data: TelemetryData) -> str | None:
+        """Return the run ID only for a newly accepted driving frame."""
         with self._lock:
             if not data.is_race_on:
                 self._paused = True
@@ -75,6 +76,7 @@ class TelemetryStore:
             self._history.append(data)
             while data.timestamp_ms - self._history[0].timestamp_ms > self._history_ms:
                 self._history.popleft()
+            return self._run_id
 
     def _age(self) -> float:
         return time.monotonic() - self._last_update if self._last_update is not None else -1.0

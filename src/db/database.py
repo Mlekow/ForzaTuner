@@ -14,6 +14,8 @@ DB_PATH = Path(__file__).parent.parent.parent / "data" / "tunes.db"
 
 
 async def init_db() -> None:
+    from .baselines import SCHEMA
+
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""
@@ -40,6 +42,7 @@ async def init_db() -> None:
                 created_at  TEXT NOT NULL
             )
         """)
+        await db.executescript(SCHEMA)
         await db.commit()
 
 

@@ -16,6 +16,12 @@
 
 游戏与服务之间是单向 UDP。默认网页与 MCP API 使用本机 HTTP 8000。UDP 接收器沿用 20777 端口，监听所有本机网络接口。建议只在可信网络使用。前端使用本地 Canvas，无需图表 CDN。
 
+### 让助手学习这台车
+
+进入「实时遥测 → 车型基准 → 管理」。本地自动学习默认开启，换车自动分开记录。先取一个能区分调校、轮胎、辅助和路况的配置名。在常跑的路线正常驾驶几圈后复盘，查看「历史匹配」与常见范围。一个弯无论持续多久，最多计一次。至少需要 5 个相似的历史弯，早期通用建议会单独标明。
+
+正式试验前点击「暂停学习」，还原原始设置后再恢复。暂停期间仍保存对照摘要。清空基准只影响选中车辆的当前配置，已有对照日志和浏览器固定记录单独保留。旧记录失去基准时请重新跑，避免混用。详见[原理、公开录像验证与离线回放](LEARNING.md)。
+
 ## 2　先验证工具，再判断调校
 
 ### 无需游戏的样例
@@ -31,7 +37,7 @@
 
 ### 在实测时选对试验类型
 
-固定 A 后，保持同车型、升级、辅助和路况再跑。点击「复盘实测」，选择同一弯道，在「B 改了什么？」中选择实际操作。游戏不会报告你是否真的改过调校。不确定时保留「尚未说明」。
+暂停学习并固定 A 后，保持同车型、升级、辅助和路况再跑。点击「复盘实测」，选择同一弯道，在「B 改了什么？」中选择实际操作。游戏不会报告你是否真的改过调校。不确定时保留「尚未说明」。
 
 | 选择 | 下一步 |
 | --- | --- |
@@ -70,7 +76,7 @@
 - 侧滑是归一化指标。每轴取两侧绝对值的平均值。两轴均超过 1 时单独统计。单轴超过 1 且高于另一轴的 1.3 倍时记为该轴主导。用相邻样本的时间差累计，至少 200 ms 且占弯道时间 20% 才提示倾向。规则没有消除驾驶风格、路面与轮胎差异，不能识别所有转向问题。
 - A/B 需要同来源、车型编号、级别、PI、驱动和方向。两段不能重叠，须完整且没有识别到的干扰。入弯速度差不超过较快一趟的 10%。起中终点的三维距离分别不超过 20 m，每段首尾至少相距 5 m。FH6 不发送赛道 ID，邻近路线仍可能误配。高侧滑占比差值以百分点表示，所有差值均为 B 减 A。
 - 油门或制动均值相差至少 10 个百分点、初始平均胎温差至少 10°C 或弯道时长相差超过 20% 时标注干扰。单轮平均温度达到 120°C 时只提示复核。每轮仅有一个温度，不能据此推断胎面内外温差或直接判断外倾角。
-- JSON 导出包含本次分析以及最多 361 帧抽样曲线，分析使用窗口全部原始帧。它不包含完整原始 UDP 流。曲线保留检测到的持续侧滑起点。另在 `motion_windows` 保留完整、干净弯段的事件前后各 200 ms 逐帧字段及边界采样，供复核瞬时轮滑。固定的基准保存在当前浏览器。主动保存的调校和对照进入本地 `data/tunes.db` 的 `tunes` 与 `trials` 表。旧方案仍可查看，历史数据不会自动上传。MCP 客户端会接收其调用的工具结果。
+- JSON 导出包含本次分析以及最多 361 帧抽样曲线，分析使用窗口全部原始帧。它不包含完整原始 UDP 流。曲线保留检测到的持续侧滑起点。另在 `motion_windows` 保留完整、干净弯段的事件前后各 200 ms 逐帧字段及边界采样，供复核瞬时轮滑。固定的基准保存在当前浏览器。主动保存的调校和对照进入本地 `data/tunes.db` 的 `tunes` 与 `trials` 表。旧方案仍可查看，自动收集的弯道摘要单独保存在同一数据库的 `response_bends` 表，按车和配置保留最近 240 个参考弯和 240 个仅供对照的弯。历史数据不会自动上传。MCP 客户端会接收其调用的工具结果。
 
 ### 归因检查如何工作
 
@@ -115,6 +121,10 @@ The dashboard owns UDP. The separate stdio service reads live data and reviews o
 | `get_tuning_trials` | Recent paired runs, driver notes and cautions, optionally by car ordinal |
 
 Resources include `telemetry://live`, `telemetry://summary` and `tuning://history`. A useful prompt is “对照我最近一次干净右弯和已保存的试验，区分踏板变化与车辆平衡，只给我一个可回退的动作。”
+
+### Car baselines
+
+The receiver learns locally by default. Pause learning before testing a setup change and resume after a return to A. Pause still records comparison summaries. Review the [matching rules and API](LEARNING.md) and inspect `corner.benchmark` before interpreting `attribution.adjustment`. A different setup at the same PI, assists, input device or weather requires a different profile label.
 
 ### API migration and reproducibility
 

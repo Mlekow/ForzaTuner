@@ -1,6 +1,6 @@
 # ForzaTuner · Forza Horizon 6
 
-[中文](#中文) · [English](#english) · [Quick start & calibration](QUICKSTART.md) · [推头、甩尾与试调优先级 / Vehicle dynamics](DYNAMICS.md)
+[中文](#中文) · [English](#english) · [Quick start & calibration](QUICKSTART.md) · [推头、甩尾与试调优先级 / Vehicle dynamics](DYNAMICS.md) · [车型基准 / Car baselines](LEARNING.md)
 
 ## 中文
 
@@ -17,6 +17,7 @@ uv run --frozen python main.py
 打开 [本机仪表盘](http://127.0.0.1:8000)。首次运行可能需要下载 Python 和依赖。图表、字体和分析均可在依赖安装完成后离线使用。
 
 - **先试样例**　打开「样例 A」，选 01 右弯并固定为 A。切到「样例 C」看整弯平均值漏掉的刹车时机差异。再选「样例 B」→「固定 B，准备恢复 A」→「复跑 A」，核对三趟结果。样例由程序合成，独立于实测数据和历史库。
+- **车型基准**　连接后默认自动学习，在实时遥测中展开「车型基准」即可暂停、切换配置或重置本车基准。累计至少 5 个相似的历史弯后，复盘会对照这辆车平时的转动和向外偏角。正式试调前先暂停学习。更换同 PI 的调校、辅助或轮胎时切换配置名。[查看实录验证与原理](LEARNING.md)。
 - **接入游戏**　在「设置 → HUD 和游戏玩法」开启 Data Out。同机填 `127.0.0.1`、UDP 端口 `20777`，开始驾驶。无需预先运行管理员脚本。
 - **弯道复盘**　截取最近 10、15、30 或 60 秒，点选弯道，拖动曲线查同一时刻的四轮状态。点击「定位持续侧滑」对照松刹、收油和侧滑的先后。
 - **推头和甩尾**　对比侧滑前后各 200 ms 的转向、横摆和速度方向，再看四轮纵滑、轮速与悬架行程。试试「样例 A → 02 左弯 → 固定为 A → 复跑 A」，看看为什么需要先分清后轮单独空转和两轮一起滑。
@@ -37,6 +38,8 @@ ForzaTuner is a local FH6 telemetry dashboard, setup calculator and corner revie
 
 Try **Demo A → 02 Left → Pin as A → Repeat A** for the inside-wheel example. [Vehicle dynamics](DYNAMICS.md) explains the two 200 ms response windows, competing causes and one-change trials.
 
+Local baseline learning starts automatically with Data Out. Open **Car baseline** in the live view to pause before setup trials. Use a separate profile for different assists, tires and same-PI builds. At least five comparable prior bends are required to personalize the advice. [Car baselines and replay checks](LEARNING.md) explains what gets stored and how to test a recording offline.
+
 The analysis targets grip driving in FH6. Treat suggested changes as experiments. The tool cannot read the installed setup or apply changes. See [Quick start](QUICKSTART.md) for data semantics, calibration, evidence, limitations and MCP configuration.
 
 ### Checks
@@ -45,7 +48,7 @@ The analysis targets grip driving in FH6. Treat suggested changes as experiments
 uv run --frozen python -m unittest discover -v
 ```
 
-Tests use independent packet offsets, synthetic driving windows, a loopback UDP receiver and temporary databases. Windows and live-game calibration are separate checks.
+Tests use independent packet offsets, synthetic driving windows, a loopback UDP receiver and temporary databases. Public recordings were also replayed locally. Windows and live-game tuning gains still require verification.
 
 ### Sources and credits
 

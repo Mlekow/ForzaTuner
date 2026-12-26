@@ -64,7 +64,7 @@ def _state(front: float, rear: float) -> str:
     return "other"
 
 
-def _direction(frame: TelemetryData) -> int:
+def turn_direction(frame: TelemetryData) -> int:
     if not frame.is_race_on or frame.speed_ms < SPEED_MIN_MS:
         return 0
     g = frame.g_force_lateral
@@ -161,7 +161,7 @@ def _summarize(group: list[TelemetryData], complete: bool, prior, edges) -> dict
         "start_ms": start.timestamp_ms,
         "end_ms": end.timestamp_ms,
         "duration_ms": duration,
-        "direction": "right" if _direction(start) > 0 else "left",
+        "direction": "right" if turn_direction(start) > 0 else "left",
         "complete": complete,
         "clean": clean,
         "frames": len(group),
@@ -201,9 +201,9 @@ def find_corners(frames: list[TelemetryData]) -> list[dict]:
     start = 0
     for i in range(1, len(frames) + 1):
         prev = frames[i - 1]
-        side = _direction(prev)
+        side = turn_direction(prev)
         if i < len(frames) and (
-            side == _direction(frames[i])
+            side == turn_direction(frames[i])
             and 0 < frames[i].timestamp_ms - prev.timestamp_ms <= MAX_GAP_MS
         ):
             continue
@@ -238,7 +238,7 @@ def find_corners(frames: list[TelemetryData]) -> list[dict]:
                     if abs(frames[j].timestamp_ms - anchor.timestamp_ms) > MAX_INPUT_GAP_MS:
                         break
                     edges.append(frames[j])
-                    if _direction(frames[j]) == side:
+                    if turn_direction(frames[j]) == side:
                         complete = False
             result.append(_summarize(frames[start:i], bool(complete), prior, edges))
         start = i

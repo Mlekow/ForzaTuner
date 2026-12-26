@@ -51,6 +51,9 @@ function viewMode(next) {
   $('engineer').hidden = view !== 'review';
   $('experiment').hidden = true;
   $('dynamics').hidden = true;
+  $('benchmark').hidden = true;
+  $('learning').hidden = view !== 'live';
+  if (view === 'live') refreshLearning();
   comparisonId++;
   $('layout').classList.toggle('frozen', view === 'review');
   $('observations').hidden = true;
