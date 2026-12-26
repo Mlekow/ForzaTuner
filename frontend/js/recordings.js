@@ -79,26 +79,28 @@ window.recordingUI = (() => {
       if (trial) throw new Error('Recorder busy');
       return;
     }
-    const combo = trial?.kind === 'factorial';
+    const mode = trial?.kind === 'factorial' ? 'combo' : trial?.kind === 'adaptive' ? 'adaptive' : 'aba';
     if (trial && state.active) throw new Error('Active recording');
     const stopping = state.active;
     ++pollId;
     busy = toggle.disabled = true;
     try {
       const s = trial
-        ? await api(base + '/' + trial.id + (combo ? '/combo/start' : '/aba/start'), trial.body, 900000)
+        ? await api(base + '/' + trial.id + '/' + mode + '/start', trial.body, 900000)
         : await api(base, stopping ? { action: 'stop', id: state.id } : { action: 'start' }, 30000);
       status(s);
       if (stopping) {
         panel(true);
         await list(s.id);
-        if ($('rec-files').value === s.id && s.packets) openIndex(false);
+        // A cancelled empty comparison must still settle the pending round.
+        if ($('rec-files').value === s.id && (s.packets || s.validation?.kind === 'adaptive'))
+          openIndex(false);
       } else {
         viewMode('live');
         panel(false);
         if (trial) {
           resetIndex();
-          $(combo ? 'combo-live' : 'aba-live').scrollIntoView({ block: 'center' });
+          $(mode === 'aba' ? 'aba-live' : 'combo-live').scrollIntoView({ block: 'center' });
         }
       }
     } catch (error) {
@@ -114,6 +116,7 @@ window.recordingUI = (() => {
     window.aaUI?.reset();
     window.abaUI?.reset();
     window.comboUI?.reset();
+    window.adaptiveUI?.reset();
     window.trackUI?.reset();
     index = null;
     $('rec-controls').hidden = true;
@@ -131,11 +134,13 @@ window.recordingUI = (() => {
         ...all.map(
           (item) =>
             new Option(
-              (item.validation?.kind === 'factorial'
-                ? tr('组合 · ', 'Combo · ')
-                : item.validation
-                  ? 'A/B/A · '
-                  : '') +
+              (item.validation?.kind === 'adaptive'
+                ? tr('自适应 · ', 'Adaptive · ')
+                : item.validation?.kind === 'factorial'
+                  ? tr('组合 · ', 'Combo · ')
+                  : item.validation
+                    ? 'A/B/A · '
+                    : '') +
                 (item.incomplete ? tr('不完整 · ', 'Incomplete · ') : '') +
                 (item.started_at ? new Date(item.started_at).toLocaleString() : item.id) +
                 ' · ' +
@@ -362,8 +367,14 @@ window.recordingUI = (() => {
       window.aaUI?.reset();
       window.abaUI?.reset();
       window.comboUI?.reset();
+      window.adaptiveUI?.reset();
       window.trackUI?.reset();
-      const validationUI = meta.validation?.kind === 'factorial' ? window.comboUI : window.abaUI;
+      const validationUI =
+        meta.validation?.kind === 'adaptive'
+          ? window.adaptiveUI
+          : meta.validation?.kind === 'factorial'
+            ? window.comboUI
+            : window.abaUI;
       if (!data.segments.length) {
         if (meta.validation) validationUI?.open(data, () => {});
         return;

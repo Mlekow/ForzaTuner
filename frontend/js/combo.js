@@ -333,17 +333,21 @@ window.comboUI = (() => {
     form.append(b);
     return b;
   }
-  function rowEditor(host, i, catalog, existing) {
+  function rowEditor(host, i, catalog, existing, prefix = 'combo') {
     const row = node('div', null, 'combo-fields');
     host.append(row);
     const picker = field(
       row,
       tr('参数 ', 'Slider ') + (existing ? letters[i] : i + 1),
-      'combo-slider-' + i,
+      prefix + '-slider-' + i,
       catalog.map((s) => [tr(s.name_zh, s.name) + sep + units(s), s.key]),
     );
-    const before = field(row, tr('当前原值 A', 'Current A'), 'combo-before-' + i);
-    const after = field(row, tr('试调值', 'Trial value'), 'combo-after-' + i);
+    const before = field(row, tr('当前原值 A', 'Current A'), prefix + '-before-' + i);
+    const after = field(
+      row,
+      prefix === 'adaptive' ? tr('范围终点', 'Range limit') : tr('试调值', 'Trial value'),
+      prefix + '-after-' + i,
+    );
     const help = node('span', null, 'fine');
     row.append(help);
     picker.value = existing ? existing.parameter : catalog[i].key;
@@ -525,7 +529,8 @@ window.comboUI = (() => {
     const out = node('section', null, 'combo');
     out.id = 'combo-panel';
     parent.append(out);
-    const tools = {};
+    const tools = {},
+      adaptive = {};
     const { plans, selected, history: previous, baseline } = track.combo;
     line(
       out,
@@ -567,6 +572,7 @@ window.comboUI = (() => {
       out.append(focus);
       function select(i) {
         tools.clear?.();
+        adaptive.clear?.();
         const plan = plans[i];
         [...body.rows].forEach((row, j) =>
           row.querySelector('button').setAttribute('aria-pressed', String(j === i)),
@@ -579,6 +585,12 @@ window.comboUI = (() => {
           b.disabled = true;
           focus.append(b);
           tools.connect?.(b);
+          const use = button(tr('带入自适应调校', 'Use for adaptive tuning'));
+          use.id = 'adaptive-prefill';
+          use.disabled = true;
+          use.dataset.index = i;
+          focus.append(use);
+          adaptive.connect?.(use);
         }
       }
       plans.forEach((p, i) =>
@@ -631,13 +643,14 @@ window.comboUI = (() => {
         ),
       );
     } else editor(out, track, plans, tools);
+    window.adaptiveUI?.render(parent, track, adaptive);
   }
   // A fresh manual reading of every slider is required at each stage, even when
   // only one changes. Always take the next mask from the recorded schedule.
   const live = $('combo-live');
   let active;
   function status(s) {
-    const v = s.active && s.validation?.kind === 'factorial' ? s.validation : null;
+    const v = s.active && ['factorial', 'adaptive'].includes(s.validation?.kind) ? s.validation : null;
     live.hidden = !v;
     if (!v) {
       active = null;
@@ -648,23 +661,26 @@ window.comboUI = (() => {
     if (active?.id === s.id && active.n >= n) return;
     const stage = (active = { id: s.id, n });
     live.replaceChildren();
-    const size = 2 ** v.settings.length + 1;
+    const duel = v.kind === 'adaptive';
+    const prefix = duel ? 'adaptive' : 'combo';
+    const label = duel ? window.adaptiveUI.arm : arm;
+    const size = duel ? v.schedule.length : 2 ** v.settings.length + 1;
     const group = Math.ceil(n / size);
-    const stageLabel = arm(v.markers.at(-1).arm);
+    const stageLabel = label(v.markers.at(-1).arm);
     const title = node(
       'h2',
       [
-        tr('组合试验', 'Combination'),
-        tr('组 ', 'Group ') + group + '/' + v.blocks,
+        duel ? tr('自适应调校', 'Adaptive tuning') : tr('组合试验', 'Combination'),
+        duel ? tr('轮 ', 'Round ') + v.round : tr('组 ', 'Group ') + group + '/' + v.blocks,
         tr('阶段 ', 'Stage ') + n + '/' + v.schedule.length,
         stageLabel,
       ].join(sep),
     );
-    title.id = 'combo-current';
+    title.id = prefix + '-current';
     line(live, title, v.profile);
     const steps = node('div', null, 'combo-steps');
     v.schedule.slice((group - 1) * size, group * size).forEach((mask, i) => {
-      const part = node('span', arm(mask));
+      const part = node('span', label(mask));
       if (i === (n - 1) % size) part.setAttribute('aria-current', 'step');
       steps.append(part);
     });
@@ -699,14 +715,14 @@ window.comboUI = (() => {
       return;
     }
     const mask = v.schedule[n],
-      expected = values(v.settings, mask);
+      expected = duel && mask ? (mask === 1 ? v.incumbent : v.candidate) : values(v.settings, mask);
     const form = node('form');
-    form.id = 'combo-advance';
+    form.id = prefix + '-advance';
     form.append(
       node(
         'h3',
         tr('下一阶段 ', 'Next stage ') +
-          arm(mask) +
+          label(mask) +
           sep +
           tr(
             '请在游戏中改好，回到线前再登记每项实值',
@@ -720,16 +736,16 @@ window.comboUI = (() => {
       const input = field(
         fields,
         letters[i] + sep + tr(setting.name_zh, setting.name) + tr(' · 目标 ', ' · Target ') + target,
-        'combo-value-' + i,
+        prefix + '-value-' + i,
       );
       input.placeholder = String(expected[i]);
       if (expected[i] !== v.markers.at(-1).value[i]) input.parentElement.classList.add('combo-change');
       return input;
     });
     form.append(fields);
-    const next = submit(form, 'combo-next', tr('登记并进入 ', 'Mark and start ') + arm(mask));
+    const next = submit(form, prefix + '-next', tr('登记并进入 ', 'Mark and start ') + label(mask));
     const error = node('p', null, 'caution');
-    error.id = 'combo-live-error';
+    error.id = prefix + '-live-error';
     error.setAttribute('role', 'alert');
     form.append(error);
     live.append(form);
@@ -747,7 +763,7 @@ window.comboUI = (() => {
       next.disabled = true;
       error.textContent = '';
       try {
-        const updated = await api('/api/recordings/' + s.id + '/combo/next', { expected: n, value });
+        const updated = await api('/api/recordings/' + s.id + '/' + prefix + '/next', { expected: n, value });
         if (active === stage) status(updated);
       } catch (err) {
         if (active === stage)
@@ -941,80 +957,107 @@ window.comboUI = (() => {
     audit(out, r.check);
     ledger(out, r);
   }
-  const root = $('combo'),
-    confirm = $('combo-confirm'),
-    retry = $('combo-retry'),
-    save = $('combo-export'),
-    body = $('combo-result'),
-    message = $('combo-state');
-  let revision = 0,
-    session,
-    result;
-  function reset() {
-    ++revision;
-    session = result = null;
-    root.hidden = true;
-    confirm.checked = false;
-    confirm.parentElement.hidden = false;
-    confirm.disabled = save.disabled = true;
-    message.textContent = '';
-    body.replaceChildren();
-  }
-  function open(index) {
-    reset();
-    root.hidden = false;
-    session = index.recording.id;
-    review();
-  }
-  async function review() {
-    if (!session) return;
-    const seq = ++revision;
-    confirm.disabled = retry.disabled = save.disabled = true;
-    message.textContent = tr(
-      '核对全部圈次、原始 A/A 及各阶段实值…',
-      'Checking laps, original controls and stage readings…',
-    );
-    body.replaceChildren();
-    try {
-      const r = await api('/api/recordings/' + session + '/combo', { confirmed: confirm.checked }, 900000);
-      if (seq !== revision) return;
-      outcome(body, r);
-      result = r;
-      message.textContent = '';
-      confirm.parentElement.hidden = ['active', 'excluded'].includes(r.state);
-      confirm.disabled = !r.result.eligible;
-      if (r.state !== 'active') confirm.checked = false;
-      save.disabled = false;
-    } catch (err) {
-      if (seq !== revision) return;
+  // Both experiments review a recording before confirming it. Switching
+  // recordings invalidates any previous response still in flight.
+  function reviewer(prefix, show, canConfirm = (r) => !['active', 'excluded'].includes(r.state)) {
+    const root = $(prefix),
+      confirm = $(prefix + '-confirm'),
+      retry = $(prefix + '-retry'),
+      save = $(prefix + '-export'),
+      body = $(prefix + '-result'),
+      message = $(prefix + '-state');
+    let revision = 0,
+      session,
+      result;
+    function reset() {
+      ++revision;
+      session = result = null;
+      root.hidden = true;
       confirm.checked = false;
+      confirm.parentElement.hidden = false;
+      confirm.disabled = save.disabled = true;
+      message.textContent = '';
       body.replaceChildren();
-      message.textContent =
-        tr(
-          '无法复核。请核对原始 A/A 和组合录像、车型档案及本机服务。',
-          'Check the baseline and test files, car profile and local service.',
-        ) +
-        sep +
-        err.message;
-    } finally {
-      if (seq === revision) retry.disabled = false;
     }
+    function open(index) {
+      reset();
+      root.hidden = false;
+      session = index.recording.id;
+      review();
+    }
+    async function review() {
+      if (!session) return;
+      const seq = ++revision;
+      confirm.disabled = retry.disabled = save.disabled = true;
+      message.textContent = tr(
+        '核对全部圈次、原始 A/A 及各阶段实值…',
+        'Checking laps, original controls and stage readings…',
+      );
+      body.replaceChildren();
+      try {
+        const r = await api(
+          '/api/recordings/' + session + '/' + prefix,
+          { confirmed: confirm.checked },
+          900000,
+        );
+        if (seq !== revision) return;
+        show(body, r, refresh);
+        result = r;
+        message.textContent = '';
+        confirm.parentElement.hidden = !canConfirm(r);
+        confirm.disabled = confirm.parentElement.hidden || !r.result.eligible;
+        if (r.state !== 'active') confirm.checked = false;
+        save.disabled = false;
+      } catch (err) {
+        if (seq !== revision) return;
+        confirm.checked = false;
+        body.replaceChildren();
+        message.textContent =
+          tr(
+            '无法复核。请核对原始 A/A 和组合录像、车型档案及本机服务。',
+            'Check the baseline and test files, car profile and local service.',
+          ) +
+          sep +
+          err.message;
+      } finally {
+        if (seq === revision) retry.disabled = false;
+      }
+    }
+    function refresh() {
+      if (!session) return;
+      confirm.checked = false;
+      review();
+    }
+    confirm.onchange = review;
+    retry.onclick = refresh;
+    save.onclick = () => {
+      const link = node('a');
+      link.download = 'forzatuner-' + prefix + '-' + result.recording_id + '.json';
+      link.href = URL.createObjectURL(
+        new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }),
+      );
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    };
+    return { reset, open, refresh };
   }
-  function refresh() {
-    if (!session) return;
-    confirm.checked = false;
-    review();
-  }
-  confirm.onchange = review;
-  retry.onclick = refresh;
-  save.onclick = () => {
-    const link = node('a');
-    link.download = 'forzatuner-combo-' + result.recording_id + '.json';
-    link.href = URL.createObjectURL(
-      new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }),
-    );
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  const { reset, open, refresh } = reviewer('combo', outcome);
+  const shared = {
+    reviewer,
+    rowEditor,
+    line,
+    addRow,
+    cards,
+    explain,
+    warn,
+    field,
+    submit,
+    stamp,
+    ids,
+    ms,
+    metrics,
+    duration,
+    units,
   };
-  return { reset, open, status, render, refresh };
+  return { reset, open, status, render, refresh, shared };
 })();

@@ -63,14 +63,6 @@ def _readings(settings, arm):
     return [s["after" if arm & (1 << j) else "before"] for j, s in enumerate(settings)]
 
 
-def _signature(base, entries, labels):
-    # Include both the original population (even rejected slots) and the
-    # full-lap controls. A later A/A edit must never lower the frozen threshold.
-    return combos.signature(
-        [base.info["started_at"], labels, [(e["lap"], e["row"], e["stamps"]) for e in entries]]
-    )
-
-
 def _supported(plan, settings):
     def key(items):
         return sorted(tuple(s[k] for k in DOSE) for s in items)
@@ -111,7 +103,7 @@ def start(recording_id: str, request: Start):
             "markers": [{"arm": 0, "ns": 0, "value": _readings(settings, 0)}],
         }
         forecast = combinations.freeze(prior, settings)
-        signature = _signature(base, experiment["entries"], experiment["labels"])
+        signature = combos.reference_signature(base, experiment["entries"], experiment["labels"])
         with rec._evidence_lock, rec._actions:
             if (
                 aa.labels(base.id) != experiment["labels"]
@@ -144,12 +136,12 @@ def advance(recording_id: str, request: Advance):
         return combos.advance(rec.recorder, recording_id, plan, arm, request.value)
 
 
-def _problems(base, trial, plan, entries, rows, labels, reference):
+def _problems(base, trial, plan, entries, rows, labels, reference, readings=_readings):
     if not rec.capture_quality(base)[0] or not rec.capture_quality(trial)[0]:
         yield "integrity"
     if base.info.get("profile") != plan["profile"] or not track._same_profile(entries, plan["profile"]):
         yield "profile_mismatch"
-    if reference != _signature(base, entries, labels):
+    if reference != combos.reference_signature(base, entries, labels):
         yield "baseline_changed"
     start = datetime.fromisoformat(trial.info["started_at"])
     if (start - datetime.fromisoformat(base.info["started_at"])).total_seconds() * 1000 <= base.info[
@@ -162,7 +154,7 @@ def _problems(base, trial, plan, entries, rows, labels, reference):
     if any(not exposed(e["lap"], s["parameter"]) for e in rows for s in plan["settings"]):
         yield "unengaged"
     if plan["markers"][-1]["ns"] > trial.info["elapsed_ms"] * 1_000_000 or any(
-        m["value"] != _readings(plan["settings"], m["arm"]) for m in plan["markers"]
+        m["value"] != readings(plan["settings"], m["arm"]) for m in plan["markers"]
     ):
         yield "marker"
 
@@ -170,6 +162,8 @@ def _problems(base, trial, plan, entries, rows, labels, reference):
 def _review(recording_id, confirmed):
     trial = open_replay(rec.recorder, recording_id)
     plan, reference, forecast, vehicle = combos.receipt(trial)
+    if plan["kind"] != "factorial":
+        raise ValueError("Choose a factorial trial")
     base = track._base(plan["baseline_id"])
     profile = plan["profile"]
     if profile != baselines.status()["label"]:

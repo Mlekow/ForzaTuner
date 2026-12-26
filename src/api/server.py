@@ -22,7 +22,7 @@ from pydantic import (
     model_validator,
 )
 
-from src.api import combo, recordings, track, validation
+from src.api import adaptive, combo, recordings, track, validation
 from src.api.evidence import Bias, Dynamics, restore_evidence
 from src.api.learning import LiveLearning, attach, hydrate
 from src.db import baselines, effects, guided
@@ -136,6 +136,7 @@ app.include_router(recordings.router)
 app.include_router(validation.router)
 app.include_router(track.router)
 app.include_router(combo.router)
+app.include_router(adaptive.router)
 
 # Mount front-end static files
 if os.path.exists(FRONTEND_DIR):

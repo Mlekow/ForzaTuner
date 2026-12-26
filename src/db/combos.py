@@ -24,6 +24,18 @@ CREATE TABLE IF NOT EXISTS combo_sources (
     PRIMARY KEY (recording,stamp)
 );
 CREATE INDEX IF NOT EXISTS combo_stamp ON combo_sources(stamp);
+
+-- Adaptive rounds share the immutable recording receipt and duplicate guard.
+-- They never serve as independent factorial batches.
+CREATE TABLE IF NOT EXISTS adaptive_attempts (
+    recording TEXT PRIMARY KEY REFERENCES combo_plans(recording),
+    session TEXT NOT NULL, ordinal INTEGER NOT NULL, lap INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending', cost INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(session,ordinal)
+);
+CREATE INDEX IF NOT EXISTS adaptive_lap ON adaptive_attempts(lap);
+CREATE INDEX IF NOT EXISTS combo_baseline ON combo_plans(baseline);
+
 """
 
 
@@ -33,6 +45,14 @@ def _dump(value):
 
 def signature(value):
     return sha256(_dump(value).encode()).hexdigest()
+
+
+def reference_signature(base, entries, labels):
+    # Include both the original population (even rejected slots) and the
+    # full-lap controls. A later A/A edit must never lower the frozen threshold.
+    return signature(
+        [base.info["started_at"], labels, [(e["lap"], e["row"], e["stamps"]) for e in entries]]
+    )
 
 
 def _revision(db, car, profile):
@@ -85,7 +105,8 @@ def batches(recorder, car, profile):
         rows = db.execute(
             """SELECT recording,started_at,completed,enabled,stale,payload,baseline
                           FROM combo_batches JOIN combo_plans USING(recording)
-                          WHERE vehicle=? AND label=? ORDER BY completed DESC,recording""",
+                          WHERE vehicle=? AND label=? AND recording NOT IN (SELECT recording FROM adaptive_attempts)
+                          ORDER BY completed DESC,recording""",
             (vehicle_key(car), profile),
         ).fetchall()
     for rid, started, completed, enabled, stale, raw, base in rows:
@@ -123,6 +144,11 @@ def start(recorder, car, plan, reference, forecast, revision):
                     _dump(forecast),
                 ),
             )
+            if plan["kind"] == "adaptive":
+                db.execute(
+                    "INSERT INTO adaptive_attempts(recording,session,ordinal,lap) VALUES(?,?,?,?)",
+                    (started["id"], plan["session_id"], plan["round"], plan["lap"]),
+                )
         return started
     except Exception:
         if started:
@@ -184,32 +210,32 @@ def enroll(rid, vehicle, completed, payload, stamps, confirmed):
     """Idempotent, whole-batch admission. Reopening a report never re-enables it."""
     with _open() as db:
         db.execute("BEGIN IMMEDIATE")
-        old = db.execute(
-            "SELECT enabled,stale,payload FROM combo_batches WHERE recording=?", (rid,)
-        ).fetchone()
-        raw = _dump(payload)
-        if not payload["result"]["eligible"] or (old and old[2] != raw):
-            if old:
-                db.execute(
-                    "UPDATE combo_batches SET stale=1,updated=? WHERE recording=?", (time.time_ns(), rid)
-                )
-            return "stale" if old else "invalid"
-        if old and not old[1]:
-            return "active" if old[0] else "excluded"
-        if not confirmed:
-            return "stale" if old else "preview"
-        if _reuse(db, vehicle, rid, stamps):
-            return "duplicate"
+        return _enroll(db, rid, vehicle, completed, payload, stamps, confirmed)
+
+
+def _enroll(db, rid, vehicle, completed, payload, stamps, confirmed):
+    old = db.execute(
+        "SELECT enabled,stale,payload FROM combo_batches WHERE recording=?", (rid,)
+    ).fetchone()
+    raw = _dump(payload)
+    if not payload["result"]["eligible"] or (old and old[2] != raw):
         if old:
             db.execute(
-                "UPDATE combo_batches SET stale=0,updated=? WHERE recording=?", (time.time_ns(), rid)
+                "UPDATE combo_batches SET stale=1,updated=? WHERE recording=?", (time.time_ns(), rid)
             )
-            return "active" if old[0] else "excluded"
-        db.execute(
-            "INSERT INTO combo_batches VALUES(?,?,?,1,0,?)", (rid, completed, time.time_ns(), raw)
-        )
-        db.executemany("INSERT INTO combo_sources VALUES(?,?)", ((rid, s) for s in stamps))
-        return "active"
+        return "stale" if old else "invalid"
+    if old and not old[1]:
+        return "active" if old[0] else "excluded"
+    if not confirmed:
+        return "stale" if old else "preview"
+    if _reuse(db, vehicle, rid, stamps):
+        return "duplicate"
+    if old:
+        db.execute("UPDATE combo_batches SET stale=0,updated=? WHERE recording=?", (time.time_ns(), rid))
+        return "active" if old[0] else "excluded"
+    db.execute("INSERT INTO combo_batches VALUES(?,?,?,1,0,?)", (rid, completed, time.time_ns(), raw))
+    db.executemany("INSERT INTO combo_sources VALUES(?,?)", ((rid, s) for s in stamps))
+    return "active"
 
 
 def toggle(recorder, rid, enabled):
@@ -217,7 +243,7 @@ def toggle(recorder, rid, enabled):
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
             """SELECT vehicle,enabled,stale,payload,baseline FROM combo_batches JOIN combo_plans
-                          USING(recording) WHERE recording=?""",
+                          USING(recording) WHERE recording=? AND recording NOT IN (SELECT recording FROM adaptive_attempts)""",
             (rid,),
         ).fetchone()
         if not row:

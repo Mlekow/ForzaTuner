@@ -649,6 +649,13 @@ window.trackUI = (() => {
           $('combo-panel').scrollIntoView({ block: 'start' }),
         ),
       );
+    if (r.timed && r.combo) {
+      const jump = button(tr('自适应调校', 'Adaptive tuning'), () =>
+        $('adaptive-panel').scrollIntoView({ block: 'start' }),
+      );
+      jump.id = 'adaptive-jump';
+      top.append(jump);
+    }
     if (!r.timed)
       report.append(
         node(
