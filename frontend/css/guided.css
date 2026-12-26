@@ -1,0 +1,108 @@
+.guided-head {
+  flex-wrap: wrap;
+}
+.guided-head h2 {
+  margin-right: auto;
+}
+#guided-car {
+  height: 30px;
+  max-width: min(100%, 290px);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+#guided {
+  overflow-wrap: anywhere;
+}
+#guided > details {
+  margin-top: 10px;
+  border-top: 1px solid var(--edge);
+  padding-top: 10px;
+}
+#guided > details > summary {
+  cursor: pointer;
+}
+#guided > details > summary > span {
+  display: inline-block;
+  margin-right: 12px;
+}
+#guided .guided-state {
+  margin-left: 12px;
+  color: var(--sub);
+  font-size: 12px;
+}
+#guided :is(.effect-use, p),
+:is(#aba, #aa, #guided) .trial-effects {
+  margin-top: 10px;
+}
+.guided-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 12px 0;
+  color: var(--accent);
+}
+.guided-status[data-state='active'] {
+  color: var(--green);
+}
+.guided-check p {
+  font-size: 13px;
+}
+#aba-prefill {
+  font-size: 13px;
+  color: var(--blue);
+  margin-bottom: 12px;
+}
+#aba-after:read-only {
+  color: var(--blue);
+}
+.use-recommendation {
+  color: var(--blue);
+}
+:is(#guided, #aa, #aba) .trial-effects .row {
+  padding: 4px 0;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+#guided .observed-changes .row {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+@media (max-width: 760px) {
+  :is(#guided, #aa, #aba) .effect-table .tag {
+    flex-basis: 100%;
+  }
+  :is(#guided, #aa, #aba) .effect-table .measure {
+    flex: unset;
+  }
+  #guided > details > summary > span {
+    margin: 4px 0;
+  }
+  #guided > details > summary > strong {
+    display: block;
+  }
+  #guided .guided-state {
+    margin-left: 0;
+  }
+}
+@media (min-width: 761px) {
+  .effect-strip.with-gates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1040px) {
+  :is(#aa, #aba, #guided) .effect-strip.with-gates {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.probe {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: var(--well);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.probe b {
+  color: var(--blue);
+}

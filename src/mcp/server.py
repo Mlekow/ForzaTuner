@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import os
@@ -12,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from fastmcp import FastMCP
 
+from src.db import guided
 from src.db.database import get_tune, init_db, list_trials, list_tunes, save_tune
 from src.tuning.calculator import FREQUENCY_PRESETS, CarSpecs, calculate_full_tune
 
@@ -38,7 +40,10 @@ An axle slip flag alone is not a confirmed handling fault. Read dynamics.motion.
 dynamics.wheels and dynamics.priorities. |yaw rate|/forward speed measures body
 rotation per metre, not ideal yaw. Outward beta is not a tire slip angle.
 Use the first check before considering settings. After matched unchanged passes, use attribution.adjustment for a generic test.
-For measured effects call get_parameter_effects with a verified trial ID. Journal
+For guided A/B/A recordings use get_guided_effects to list batches, then pass
+a recording_id for current estimates. Only active evidence contributes. Report
+the latest independent forecast error separately from the updated estimate.
+For manual trials call get_parameter_effects with a verified trial ID. Journal
 effects are snapshots. Check active groups, harms, coverage and sample sizes.
 Only recommend retesting a "recommend" group if the driver confirms the same
 starting value, profile and bend. Report the exact change, observed median and
@@ -304,6 +309,21 @@ async def get_tuning_trials(car_ordinal: int | None = None, limit: int = 5) -> d
 def get_parameter_effects(trial_id: int) -> dict:
     """Recalculate active A/B/A slider effects matched to a verified journal entry."""
     return _fetch_api(f"/api/trials/{trial_id}/effects", {"error": "Check API and verified trial ID."})
+
+
+@mcp.tool()
+async def get_guided_effects(
+    recording_id: str | None = None, car_ordinal: int | None = None, limit: int = 10
+) -> dict:
+    """List guided A/B/A batches, or inspect one batch and the current matched ranking."""
+    await init_db()
+    if recording_id is not None:
+        item = await asyncio.to_thread(guided.batch, recording_id)
+        return item or {"error": "Unknown guided recording"}
+    if car_ordinal is not None and not 0 <= car_ordinal <= 2147483647:
+        return {"error": "Invalid vehicle ordinal"}
+    rows = await asyncio.to_thread(guided.batches, car_ordinal, max(1, min(limit, 50)))
+    return {"count": len(rows), "batches": rows}
 
 
 @mcp.resource("telemetry://live")

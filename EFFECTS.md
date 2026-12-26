@@ -8,7 +8,7 @@
 
 ## 第一次实测
 
-已有通过筛查的 A/A 录像时，建议使用[引导式 A/B/A](ABA.md)自动核对整批试验和自然波动。以下步骤适用于手动固定 A、保存单组对照和积累历史估计。两种流程的数据分开统计。
+已有通过筛查的 A/A 录像时，建议使用[引导式 A/B/A](ABA.md)自动核对整批试验和自然波动。以下步骤适用于手动固定 A、保存单组对照和积累历史估计。两种流程分别展示，同一趟只计一次。匹配的有效记录合并进入[本车推荐和校准](RECOMMENDATIONS.md)。
 
 1. 选一个能反复跑的固定弯。载入原设定，在「实时遥测 → 车型基准 → 管理」给当前整套配置取名，区分轮胎、升级、辅助、设备、天气和路况。先正常驾驶以建立[车型基准](LEARNING.md)。开始试验前点「暂停学习」，避免试调污染日常参考库。暂停时仍能核对和主动保存试验。
 2. **A₁** 用原设定过弯，在「复盘实测」固定 A。原设定再跑一次，确认症状重复、输入相似。若提示先检查驾驶或信号，先解决这些问题。
@@ -50,9 +50,9 @@
 | 保留原值 | 任一有效组触发代价，或样本足够后净改善比例低于 75%，或目标轴变化中位数高于 −5 个百分点 |
 | 可按原值复试 | 至少 3 组可核对局部动态、净改善比例达到 75%、目标变化中位数不高于 −5 个百分点，且无已记录代价 |
 
-局部动态缺失的有效组保留其可用指标，计入总组数，不能记为净改善。优先显示可复试的改法，状态相同按目标轴改善中位数、组数排序。建议仅对对应的原值成立。分组越多，偶然挑中好结果的机会也越大。选定一项后，最好在另一场驾驶中再做独立确认，比较干净圈速和主观可控性。
+局部动态缺失的有效组保留其可用指标，计入总组数，不能记为净改善。优先显示可复试的改法，上表是基本门槛。[本车推荐](RECOMMENDATIONS.md)还会核对最近批次、当前 A/A 波动和预测偏差，按扣除波动和误差后的分数排序。建议仅对对应的原值成立。分组越多，偶然挑中好结果的机会也越大。选定一项后，最好在另一场驾驶中再做独立确认，比较干净圈速和主观可控性。
 
-**预测核对** 从第 4 组起，如果本组 A₁ 之前已纳入的同一改法达到了推荐条件，则先用这些历史组算出预测，再加入本组。误差为本组变化减此前预测。预计 −10 个百分点、实际 −6，偏差就是 +4 个百分点，表示改善少了 4 个百分点。还会显示出弯速度的偏差和目标读数是否落在原有范围内。旧快照不因后续排除或重新纳入而改写。
+**手动试验的预测核对** 从第 4 组起，如果本组 A₁ 之前已纳入的同一改法达到了推荐条件，则先用这些历史组算出预测，再加入本组。误差为本组变化减此前预测。预计 −10 个百分点、实际 −6，偏差就是 +4 个百分点，表示改善少了 4 个百分点。还会显示出弯速度的偏差和目标读数是否落在原有范围内。旧快照不因后续排除或重新纳入而改写。
 
 ## 可复现检查与限制
 
@@ -83,5 +83,5 @@ uv run --frozen python -m unittest tests.test_parameters tests.test_measurement 
 
 - The [receiver](src/db/baselines.py) adds a private measurement fingerprint, receipt time and [20 local response windows](src/tuning/measurement.py) to each bounded bend summary. A save checks all three against the receiver in a single SQLite transaction. Missing or expired evidence cannot train. The checks guard against accidental edits and exact replays. UDP senders can still simulate new drives.
 - The journal in `data/tunes.db` keeps the measurements, driver statement and snapshot. The [trial_effects index](src/db/effects.py) stores eligible trials and the reference bend including route coordinates. Resetting a car baseline leaves the explicitly saved journal and index intact. There is no automatic upload.
-- `POST /api/tune/compare` returns an `observation` for measured return tests. A matched unchanged pair can receive `effects` from earlier trials only. Inspect [groups](src/tuning/effects.py) for exact starting values, sample counts, individual risk counts and per-metric ranges. `effect_test` and `effect_hold` replace generic steps when a measured decision is available.
+- `POST /api/tune/compare` returns an `observation` for measured return tests. A matched unchanged pair can receive `effects` from earlier trials only. Inspect [groups](src/tuning/recommendations.py) for exact starting values, sample counts, individual risk counts and per-metric ranges. `effect_test` and `effect_hold` replace generic steps when a measured decision is available.
 - `GET /api/trials/{id}/effects` and MCP `get_parameter_effects(trial_id)` recalculate the active history for a verified trial. `POST /api/trials/{id}/use` accepts `{"enabled":false}` or `{"enabled":true}`. Disabling keeps the original snapshot. An active pass cannot count twice, even across different sliders. Re-enabling starts a new enrollment time. Use a fresh pair for a new forecast.

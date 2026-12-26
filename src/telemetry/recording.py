@@ -237,13 +237,15 @@ class Recorder:
                 result["elapsed_ms"] = session.elapsed_ms()
             return result
 
-    def start(self, *, validation: dict | None = None) -> dict:
+    def start(self, *, validation: dict | None = None, profile: str | None = None) -> dict:
         with self._control:
             if self._worker and self._worker.is_alive():
                 raise RuntimeError("A recording is already active")
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             path = self.directory / (uuid4().hex + ".fh6raw")
             session = _Session(path, self._queue_size)
+            if profile:
+                session.meta["profile"] = profile
             if validation is not None:
                 session.meta["validation"] = validation
             stream = _create(path)

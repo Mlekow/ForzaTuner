@@ -25,7 +25,7 @@ from pydantic import (
 from src.api import recordings, validation
 from src.api.evidence import Bias, Dynamics, restore_evidence
 from src.api.learning import LiveLearning, attach, hydrate
-from src.db import baselines, effects
+from src.db import baselines, effects, guided
 from src.db.database import (
     delete_tune,
     get_tune,
@@ -487,7 +487,7 @@ async def add_trial(trial: TrialInput):
     return {"id": trial_id}
 
 
-class TrialUse(BaseModel):
+class TrialUse(BaseModel, extra="forbid"):
     enabled: StrictBool
 
 
@@ -508,6 +508,32 @@ def current_effect(trial_id: int):
     if current is None:
         raise HTTPException(404, "No verified trial with this ID.")
     return current
+
+
+def _batch(recording_id, enabled=None):
+    with recordings._errors():
+        item = guided.batch(recording_id, enabled)
+        if not item:
+            raise HTTPException(404, "No guided batch with this ID")
+        return item
+
+
+@app.get("/api/guided")
+def guided_history(
+    car_ordinal: int | None = Query(None, ge=0, le=2147483647), limit: int = Query(50, ge=1, le=100)
+):
+    with recordings._errors():
+        return guided.batches(car_ordinal, limit)
+
+
+@app.get("/api/guided/{recording_id}")
+def guided_detail(recording_id: str):
+    return _batch(recording_id)
+
+
+@app.post("/api/guided/{recording_id}")
+def toggle_guided(recording_id: str, req: TrialUse):
+    return _batch(recording_id, req.enabled)
 
 
 @app.get("/api/trials")

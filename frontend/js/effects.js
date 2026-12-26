@@ -193,6 +193,8 @@ const trialEffects = (() => {
   }
 
   const risks = {
+    slower: tr('固定位置门之间变慢', 'Slower gate time'),
+    driver: tr('手感变差或有冲突', 'Driver concern or disagreement'),
     other: tr('另一轴侧滑增加', 'More slip on the other axle'),
     both: tr('双轴侧滑增加', 'More slip on both axles'),
     exit: tr('出弯变慢', 'Slower exit'),
@@ -325,7 +327,10 @@ const trialEffects = (() => {
   function groupInfo(g, axis) {
     const full = node('details', null, 'effect-table');
     full.append(node('summary', tr('查看实测范围与副作用', 'Observed ranges and trade-offs')));
-    for (const [key, [title, u]] of Object.entries(metricNames(axis))) {
+    for (const [key, [title, u]] of Object.entries({
+      ...metricNames(axis),
+      gate_ms: [tr('位置门用时', 'Gate time'), ' ms'],
+    })) {
       const m = g.metrics?.[key];
       if (!m) continue;
       const n = key === 'beta_deg' ? 2 : 1;
@@ -343,12 +348,17 @@ const trialEffects = (() => {
         'fine',
       ),
     );
-    if (g.ids?.[0] > 0)
-      full.append(node('p', tr('对照编号 ', 'Trial IDs ') + g.ids.map((id) => '#' + id).join(' · '), 'fine'));
+    if (g.calibration) guidedUI.rationale(full, g);
+    if (g.ids?.length && (typeof g.ids[0] === 'string' || g.ids[0] > 0)) {
+      const ids = g.ids.map((id) =>
+        typeof id === 'number' ? '#' + id : id.slice(0, 8) + id.slice(id.indexOf(':')),
+      );
+      full.append(node('p', tr('对照编号 ', 'Trial IDs ') + ids.join(' · '), 'fine'));
+    }
     return full;
   }
 
-  function groupCard(g, axis) {
+  function groupCard(g, axis, apply) {
     const card = node('section', null, 'effect-group');
     card.dataset.state = g.status;
     const head = node('div', null, 'effect-head');
@@ -365,11 +375,18 @@ const trialEffects = (() => {
       node('span', amount, 'dose'),
       node('span', titles[g.status], 'effect-status'),
     );
+    if (apply && g.status === 'recommend') {
+      const use = node('button', tr('带入试验计划', 'Use in trial plan'), 'small use-recommendation');
+      use.type = 'button';
+      use.onclick = () => apply(g);
+      head.append(use);
+    }
     card.append(head);
-    const names = metricNames(axis);
+    const names = { ...metricNames(axis), gate_ms: [tr('位置门用时', 'Gate time'), ' ms'] };
     if (g.metrics?.target_pp) {
       const strip = node('div', null, 'effect-strip');
-      for (const key of ['target_pp', 'other_pp', 'exit_kmh']) {
+      if (g.metrics.gate_ms) strip.classList.add('with-gates');
+      for (const key of ['target_pp', 'other_pp', 'exit_kmh', 'gate_ms']) {
         const m = g.metrics[key];
         if (!m) continue;
         const stat = node('div');
@@ -380,8 +397,12 @@ const trialEffects = (() => {
           : tr(title + '变化', title + ' change');
         stat.append(
           node('span', label, 'fine'),
-          node('strong', signed(m.median) + u, 'reading'),
-          node('span', signed(m.low) + ' … ' + signed(m.high), 'tag'),
+          node('strong', signed(m.median, 2) + u, 'reading'),
+          node(
+            'span',
+            signed(m.low, 2) + ' … ' + signed(m.high, 2) + (m.n !== g.n ? ' · n=' + m.n : ''),
+            'tag',
+          ),
         );
         strip.append(stat);
       }
@@ -405,6 +426,7 @@ const trialEffects = (() => {
       .filter(([, n]) => n > 0)
       .map(([k, n]) => (risks[k] || k) + ' ' + n + '/' + g.n);
     if (warnings.length) card.append(node('p', warnings.join(' · '), 'caution'));
+    if (g.calibration) guidedUI.ranking(card, g);
     if (g.metrics?.target_pp) {
       motionCoverage(card, g.metrics, g.n);
       card.append(groupInfo(g, axis));
@@ -412,7 +434,7 @@ const trialEffects = (() => {
     return card;
   }
 
-  function render(out, answer, mode = 'compare') {
+  function render(out, answer, mode = 'compare', apply) {
     const e = answer.effects;
     observation(out, answer, mode === 'snapshot');
     if (!e?.groups?.length) return;
@@ -423,6 +445,10 @@ const trialEffects = (() => {
       node(
         'h3',
         {
+          next:
+            e.status === 'recommend'
+              ? tr('本车同弯 · 优先复试', 'First choice for this car and corner')
+              : tr('本车同弯 · 暂不推荐改值', 'Hold setting for this car and corner'),
           current: tr('当前参数效果', 'Current slider effects'),
           snapshot: tr('保存时的参数效果', 'Effects at save time'),
           compare: tr('本车参数效果', 'Measured slider effects'),
@@ -450,7 +476,20 @@ const trialEffects = (() => {
           'fine',
         ),
       );
-    const top = groupCard(first, e.axis);
+    if (e.minimum_pp != null)
+      section.append(
+        node(
+          'p',
+          tr(
+            '目标轴侧滑占比至少降低 ' + e.minimum_pp + ' 个百分点。侧滑与用时越低越好，速度越高越好。',
+            'Target slip must drop by at least ' +
+              e.minimum_pp +
+              ' pp. Lower slip and time, higher speeds are better.',
+          ),
+          'fine',
+        ),
+      );
+    const top = groupCard(first, e.axis, apply);
     if (e.demo && e.status === 'recommend' && first.parameter === 'arb_front') {
       arbTarget(top, 'front_arb');
       const input = top.querySelector('.arb input');
@@ -470,7 +509,7 @@ const trialEffects = (() => {
       more.ontoggle = () => {
         if (!more.open) return;
         more.ontoggle = null;
-        for (const g of rest) more.append(groupCard(g, e.axis));
+        for (const g of rest) more.append(groupCard(g, e.axis, apply));
       };
       section.append(more);
     }
@@ -537,6 +576,7 @@ const trialEffects = (() => {
       try {
         const data = await api('/api/trials/' + item.id + '/use', { enabled: !item.enabled });
         setEnabled(data.enabled);
+        guidedUI.invalidate();
         notify(tr('已更新，可查看当前估计。', 'Updated. Check the current estimate for the latest results.'));
         const open = new Set([...$('trials').children].filter((d) => d.open).map((d) => d.dataset.trial));
         await reloadTrials();

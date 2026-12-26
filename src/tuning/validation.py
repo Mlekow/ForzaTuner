@@ -30,7 +30,7 @@ PAIRS = {"ab": (0, 1), "aa": (0, 2), "ba": (1, 2)}
 OUTCOMES = (*METRICS, "gate_ms")
 
 
-def _noise(baseline, axis):
+def measured_noise(baseline, axis):
     """Use every comparable A/A pair, including non-repeating symptoms."""
     result = {}
     metrics = baseline.get("metrics", {})
@@ -53,6 +53,11 @@ def _noise(baseline, axis):
             )
         result[key] = {"n": n, "center": center, **values, "floor": floor, "limit": limit}
     return result
+
+
+def improvement_threshold(noise):
+    envelope = noise["target_pp"]["limit"]
+    return max(5, round(2 * envelope, 3)) if envelope is not None else None
 
 
 def _against_reference(anchor, run):
@@ -176,6 +181,8 @@ def _measure(group, rows, visits, noise, axis, setting):
         required_pp=threshold,
         vs_a_pp=round(contrasts[0], 2),
         vs_restored_pp=round(contrasts[1], 2),
+        # Keep the weaker of the two gains unrounded for future A/A thresholds.
+        min_gain_pp=-max(contrasts),
         win=evidence["win"] and not risks and max(contrasts) <= -threshold,
     )
 
@@ -246,9 +253,8 @@ def _summary(groups, key):
 def analyze_aba(baseline, visits, *, setting, confirmed=False, integrity=True, issues=()):
     """Evaluate the recorded plan without searching for better triples."""
     axis = (baseline.get("diagnosis") or {}).get("axis")
-    noise = _noise(baseline, axis)
-    envelope = noise["target_pp"]["limit"]
-    minimum = max(5, round(2 * envelope, 3)) if envelope is not None else None
+    noise = measured_noise(baseline, axis)
+    minimum = improvement_threshold(noise)
     blockers = list(issues)
     if not confirmed:
         blockers.append("unconfirmed")

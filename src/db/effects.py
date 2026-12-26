@@ -15,17 +15,16 @@ from src.tuning.attribution import ADVICE
 from src.tuning.effects import (
     ARMS,
     check_forecast,
-    comparable_reference,
     demo_effects,
     engaged,
     fingerprint,
     mark,
     observe,
-    summarize,
 )
 from src.tuning.priorities import repeated_pattern
 
 from .baselines import _open, vehicle_key
+from .history import busy, estimate, reference
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS trial_effects (
@@ -62,47 +61,6 @@ def _verify(db, runs, arms):
     if any(a["at"] >= b["at"] for a, b in pairwise(receipts)):
         return "order", []
     return None, receipts
-
-
-def _busy(db, vehicle, stamps):
-    # A receiver-side stamp includes clock boundaries, route and measured values.
-    # A new run UUID on its own cannot promote the same replay to a new vote.
-    return bool(
-        db.execute(
-            """SELECT 1 FROM trial_effects WHERE vehicle=? AND enabled=1 AND
-       (a IN (?,?,?) OR b IN (?,?,?) OR restored IN (?,?,?)) LIMIT 1""",
-            (vehicle, *stamps, *stamps, *stamps),
-        ).fetchone()
-    )
-
-
-def _reference(run):
-    """Only fields needed to match new trials. Never nest prior forecasts."""
-    c = run["corner"]
-    slim = {k: v for k, v in c.items() if k != "benchmark"}
-    slim["benchmark"] = {"label": c["benchmark"]["label"]}
-    return {**run, "corner": slim}
-
-
-def _estimate(db, ref, *, until=None, skip=(), as_of=None):
-    label = ref["corner"]["benchmark"]["label"]
-    rows = db.execute(
-        """SELECT trial_id,a,b,restored,summary FROM trial_effects
-        WHERE vehicle=? AND label=? AND enabled=1 AND (? IS NULL OR completed<?)
-        AND (? IS NULL OR enrolled<?)
-        ORDER BY trial_id DESC""",
-        (vehicle_key(ref["car"]), label, until, until, as_of, as_of),
-    )
-    matching = []
-    for tid, one, two, three, summary in rows:
-        if any(value in skip for value in (one, two, three)):
-            continue
-        data = json.loads(summary)
-        if comparable_reference(ref, data["reference"]) and engaged(
-            data["setting"]["parameter"], [ref["corner"]]
-        ):
-            matching.append({"id": tid, "setting": data["setting"], "observation": data["observation"]})
-    return summarize(matching, ref["corner"]["bias"], label)
 
 
 def _observation(runs, result, error, receipts):
@@ -156,7 +114,7 @@ def enrich(runs, result):
                     advice="Capture two fresh verified passes before testing a setting.",
                 )
             return result
-        effects = _estimate(
+        effects = estimate(
             db, a, until=proof[0]["at"], as_of=proof[0]["at"], skip=[p["stamp"] for p in proof]
         )
     if effects:
@@ -184,7 +142,7 @@ def save_measured(runs, result, setting, note):
                 obs = mark(obs, "unverified")
             elif not engaged(setting["parameter"], [runs[k]["corner"] for k in ARMS]):
                 obs = mark(obs, "inactive")
-            elif len(set(stamps)) != 3 or _busy(db, vehicle, stamps):
+            elif len(set(stamps)) != 3 or busy(db, vehicle, stamps):
                 obs = mark(obs, "reuse")
             else:
                 obs = mark(obs, "used")
@@ -194,14 +152,14 @@ def save_measured(runs, result, setting, note):
             (a["car"]["ordinal"], note, "{}", datetime.now().astimezone().isoformat()),
         ).lastrowid
         if obs["eligible"]:
-            reference = _reference(a)
+            ref = reference(a, receipts[0]["label"])
             # Evaluate before inserting. A late backfill cannot contribute to an older forecast.
             cutoff = receipts[0]["at"]
-            previous = _estimate(db, reference, until=cutoff, as_of=cutoff, skip=stamps)
+            previous = estimate(db, ref, until=cutoff, as_of=cutoff, skip=stamps)
             forecast = check_forecast(previous, setting, obs["metrics"])
             if forecast:
                 obs["forecast"] = forecast
-            summary = {"setting": setting, "observation": obs, "reference": reference}
+            summary = {"setting": setting, "observation": obs, "reference": ref}
             db.execute(
                 """INSERT INTO trial_effects
                          (trial_id,vehicle,label,enabled,completed,enrolled,a,b,restored,summary)
@@ -216,7 +174,7 @@ def save_measured(runs, result, setting, note):
                     json.dumps(summary, ensure_ascii=False),
                 ),
             )
-            evidence["effects"] = _estimate(db, reference, until=receipts[-1]["at"] + 1)
+            evidence["effects"] = estimate(db, ref, until=receipts[-1]["at"] + 1)
         db.execute(
             "UPDATE trials SET evidence=? WHERE id=?", (json.dumps(evidence, ensure_ascii=False), tid)
         )
@@ -236,7 +194,7 @@ def trial_effects(tid, enabled=None):
             return None
         active = bool(row[1])
         if enabled is not None and enabled != active:
-            if enabled and _busy(db, row[0], row[2:5]):
+            if enabled and busy(db, row[0], row[2:5]):
                 raise ValueError("A pass is already active in another trial")
             db.execute(
                 "UPDATE trial_effects SET enabled=?,enrolled=? WHERE trial_id=?",
@@ -244,4 +202,4 @@ def trial_effects(tid, enabled=None):
             )
             active = enabled
         ref = json.loads(row[-1])["reference"]
-        return {"id": tid, "enabled": active, "effects": _estimate(db, ref)}
+        return {"id": tid, "enabled": active, "effects": estimate(db, ref)}

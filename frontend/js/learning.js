@@ -28,7 +28,9 @@ function showLearning(data, applied) {
   if (JSON.stringify(profiles) !== JSON.stringify(learning?.profiles)) {
     $('profile-list').replaceChildren(...profiles.map((name) => new Option(name, name)));
   }
+  const changed = learning && learning.label !== label;
   learning = data;
+  if (applied || changed) window.guidedUI?.invalidate();
   $('learn-state').className = enabled && !data.validation_frozen ? 'learning-on' : '';
   $('learn-state').textContent = data.validation_frozen
     ? tr('A/B/A · 暂停学习', 'A/B/A · Paused')

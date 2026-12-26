@@ -13,11 +13,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from src.api.learning import attach
-from src.db import aa, baselines
+from src.db import aa, baselines, guided
 from src.telemetry.recording import Recorder
 from src.tuning.aa_targets import suggest_targets
 from src.tuning.matching import match_bends
-from src.tuning.priorities import CHECKS
+from src.tuning.priorities import CHECKS, repeat_setting
 from src.tuning.repeatability import analyze_aa
 from src.tuning.replay import CLIP_MS, open_replay
 from src.tuning.visits import discover_visits
@@ -52,7 +52,7 @@ class Command(BaseModel):
 def control(command: Command):
     with _actions, _errors():
         if command.action == "start":
-            return recorder.start()
+            return recorder.start(profile=baselines.status()["label"])
         if not command.id or command.id != recorder.status()["id"]:
             raise HTTPException(409, "Recording changed")
         return recorder.stop()
@@ -139,6 +139,9 @@ class LabelRequest(AARequest):
 
 
 _scan_lock = threading.Lock()
+# Serialize annotation edits with admission so an older review cannot undo
+# a correction. Does not run on the UDP thread or block ordinary playback.
+_evidence_lock = threading.Lock()
 
 
 @lru_cache(maxsize=2)
@@ -236,6 +239,7 @@ def aa_evidence(replay, request):
     seg, bend = replay.bends[request.target]
     return {
         "schema": "forzatuner-aa-v1",
+        "recorded_profile": replay.info.get("profile"),
         "recording_id": replay.id,
         "target_index": request.target,
         "car": replay.segments[seg].car,
@@ -245,9 +249,30 @@ def aa_evidence(replay, request):
     }, visits
 
 
+def profiles(rows):
+    return {
+        b["label"]
+        for v in rows
+        if v["run"] and (b := v["run"]["corner"].get("benchmark")) and b.get("label")
+    }
+
+
 def _aa_report(recording_id, request):
     replay = open_replay(recorder, recording_id)
-    return JSONResponse(aa_evidence(replay, request)[0])
+    report, rows = aa_evidence(replay, request)
+    report.update(effects=None, probe=None, profile_mismatch=False)
+    if report["ready"]:
+        profile = baselines.status()["label"]
+        report["profile_mismatch"] = report["recorded_profile"] not in (None, profile) or bool(
+            profiles(rows) - {profile}
+        )
+        if not report["profile_mismatch"]:
+            report["effects"] = guided.recommend(report, rows, profile)
+            if not report["effects"]:
+                first = report["diagnosis"]["anchor_pass"] - 1
+                a, b = (v["run"]["corner"] for v in rows[first : first + 2])
+                report["probe"] = repeat_setting(a, b, report["car"]["drivetrain"])
+    return JSONResponse(report)
 
 
 @router.post("/api/recordings/{recording_id}/aa")
@@ -258,5 +283,5 @@ def repeatability(recording_id: str, request: AARequest):
 
 @router.post("/api/recordings/{recording_id}/aa/label")
 def label_visit(recording_id: str, request: LabelRequest):
-    with _errors():
+    with _evidence_lock, _errors():
         return _aa_report(recording_id, request)
