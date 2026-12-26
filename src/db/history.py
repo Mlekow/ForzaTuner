@@ -35,7 +35,7 @@ def reference(run, profile):
     return {**run, "corner": {**run["corner"], "benchmark": {"label": profile}}}
 
 
-def _matches(query, previous, parameter):
+def matches(query, previous, parameter):
     x, y = query["corner"], previous["corner"]
     return (
         # Older verified manual records lack the dominant phase. They still
@@ -53,17 +53,9 @@ def _matches(query, previous, parameter):
     )
 
 
-def estimate(db, ref, *, minimum_pp=5, until=None, skip=(), as_of=None, sources=None):
-    """Compare against a matching reference, keeping each guided file intact.
-
-    'until' bounds capture time, 'as_of' bounds enrollment time. When freezing
-    a prediction collect pass identities so even a later replay cannot grade
-    a model on its own evidence after the original has been disabled.
-    """
-    label = ref["corner"]["benchmark"]["label"]
-    args = (vehicle_key(ref["car"]), label, until, until, as_of, as_of)
-    skip = set(skip)
-    matching = []
+def active_evidence(db, car, label, *, until=None, as_of=None):
+    """Stream complete, enabled units from both journals. Never split a guided batch."""
+    args = (vehicle_key(car), label, until, until, as_of, as_of)
     manual = db.execute(
         """SELECT trial_id,a,b,restored,summary,completed FROM trial_effects
            WHERE vehicle=? AND label=? AND enabled=1 AND (? IS NULL OR completed<?)
@@ -71,22 +63,15 @@ def estimate(db, ref, *, minimum_pp=5, until=None, skip=(), as_of=None, sources=
         args,
     )
     for tid, one, two, three, summary, completed in manual:
-        stamps = (one, two, three)
-        if not skip.isdisjoint(stamps):
-            continue
         data = json.loads(summary)
-        if _matches(ref, data["reference"], data["setting"]["parameter"]):
-            matching.append(
-                {
-                    "id": tid,
-                    "batch": None,
-                    "setting": data["setting"],
-                    "observation": data["observation"],
-                    "completed": completed,
-                }
-            )
-            if sources is not None:
-                sources.update(stamps)
+        row = {
+            "id": tid,
+            "batch": None,
+            "setting": data["setting"],
+            "observation": data["observation"],
+            "completed": completed,
+        }
+        yield data["reference"], (one, two, three), [row], None
     guided = db.execute(
         """SELECT recording,completed,payload FROM guided_batches
            WHERE vehicle=? AND label=? AND state='active' AND (? IS NULL OR completed<?)
@@ -96,21 +81,33 @@ def estimate(db, ref, *, minimum_pp=5, until=None, skip=(), as_of=None, sources=
     for rid, completed, raw in guided:
         data = json.loads(raw)
         item = data["item"]
-        if not skip.isdisjoint(data["stamps"]) or not _matches(
-            ref, data["reference"], item["setting"]["parameter"]
-        ):
-            continue
-        if sources is not None:
-            sources.update(data["stamps"])
-        for i, obs in enumerate(data["observations"], start=1):
-            matching.append(
-                {
-                    "id": f"{rid}:{i}",
-                    "batch": rid,
-                    "completed": completed,
-                    "setting": item["setting"],
-                    "observation": obs,
-                    "forecast": item["forecast"],
-                }
-            )
+        rows = [
+            {
+                "id": f"{rid}:{i}",
+                "batch": rid,
+                "completed": completed,
+                "setting": item["setting"],
+                "observation": obs,
+                "forecast": item["forecast"],
+            }
+            for i, obs in enumerate(data["observations"], start=1)
+        ]
+        yield data["reference"], data["stamps"], rows, data
+
+
+def estimate(db, ref, *, minimum_pp=5, until=None, skip=(), as_of=None, sources=None):
+    """Compare against a matching reference, keeping each guided file intact.
+
+    'until' bounds capture time, 'as_of' bounds enrollment time. When freezing
+    a prediction collect pass identities so even a later replay cannot grade
+    a model on its own evidence after the original has been disabled.
+    """
+    label = ref["corner"]["benchmark"]["label"]
+    skip = set(skip)
+    matching = []
+    for past, stamps, rows, _ in active_evidence(db, ref["car"], label, until=until, as_of=as_of):
+        if skip.isdisjoint(stamps) and matches(ref, past, rows[0]["setting"]["parameter"]):
+            matching.extend(rows)
+            if sources is not None:
+                sources.update(stamps)
     return rank(matching, ref["corner"]["bias"], label, minimum_pp)

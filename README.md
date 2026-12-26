@@ -22,6 +22,7 @@ uv run --frozen python main.py
 - **同弯 A/A 自动复测**　原设定不变，连续录 12 趟。停止后自动按位置找弯、按经过顺序配对。核对剔除原因、驾驶差异、自然波动与诊断一致性，确认控制条件后查看能否进入单参数 A/B/A。[下一轮怎么跑](AA.md)。
 - **同弯 A/B/A 调校验证**　A/A 通过后，登记一个参数的原值与试调值，分三组再跑 9 趟。工具用 A/A 自然波动核对改善幅度、另一轴侧滑、速度和固定路段用时，给出保留 B、恢复 A 或暂用 A 的建议。[录制步骤与判据](ABA.md)。
 - **本车调校效果库**　确认后自动纳入完整批次，保留无改善和恶化记录。相同车型、配置、弯道和症状下，按历史表现、波动与复测误差推荐已试过的具体改法。开录前固定预测，后续按批核对。[如何查看及校准](RECOMMENDATIONS.md)。
+- **整圈与多弯分析**　打开普通录像，选计时圈或连续多个弯。对照同一改法在哪些弯有效、哪些弯有代价，查看独立计时圈的变化及最值得复测的方案。[录制要求与判断方法](TRACK.md)。
 - **长时间录制与回放**　点「开始录制」，连续跑多趟，停止后打开录像。按原始帧回放、调速或逐帧查看。固定 A 后按五个三维位置点自动查找后续同弯，显示驾驶条件差异和门槛。详见[录制与复测指南](RECORDING.md)。
 - **弯道复盘**　截取最近 10、15、30、60、180 或 300 秒，点选弯道，拖动曲线查同一时刻的四轮状态。点击「定位持续侧滑」对照松刹、收油和侧滑的先后。
 - **推头和甩尾**　对比侧滑前后各 200 ms 的转向、横摆和速度方向，再看四轮纵滑、轮速与悬架行程。试试「样例 A → 02 左弯 → 固定为 A → 复跑 A」，看看为什么需要先分清后轮单独空转和两轮一起滑。
@@ -56,6 +57,8 @@ Try **Demo A → 02 Left → Pin as A → Repeat A** for the inside-wheel exampl
 Local baseline learning starts automatically with Data Out. Open **Car baseline** in the live view to pause before setup trials. Use a separate profile for different assists, tires and same-PI builds. At least five comparable prior bends are required to personalize the advice. [Car baselines and replay checks](LEARNING.md) explains what gets stored and how to test a recording offline.
 
 The analysis targets grip driving in FH6. Treat suggested changes as experiments. The tool cannot read the installed setup or apply changes. See [Quick start](QUICKSTART.md) for data semantics, calibration, evidence, limitations and MCP configuration.
+
+[Track analysis](TRACK.md) compares identical slider changes across a recorded route. Inspect the corner map, costs and missing evidence before choosing the next test. Only matched full laps with verified timing produce lap deltas.
 
 ### Checks
 

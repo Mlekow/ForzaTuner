@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="/static/css/conditions.css?v=10" />
     <link rel="stylesheet" href="/static/css/validation.css?v=12" />
     <link rel="stylesheet" href="/static/css/guided.css?v=13" />
+    <link rel="stylesheet" href="/static/css/track.css?v=14" />
     <script defer src="/static/js/i18n.js?v=7"></script>
     <script defer src="/static/js/websocket.js?v=7"></script>
     <script defer src="/static/js/charts.js?v=10"></script>
@@ -23,12 +24,13 @@
     <script defer src="/static/js/learning.js?v=13"></script>
     <script defer src="/static/js/review.js?v=10"></script>
     <script defer src="/static/js/effects.js?v=13"></script>
-    <script defer src="/static/js/guided.js?v=13"></script>
+    <script defer src="/static/js/guided.js?v=14"></script>
     <script defer src="/static/js/experiment.js?v=13"></script>
     <script defer src="/static/js/calculator.js?v=13"></script>
-    <script defer src="/static/js/recordings.js?v=13"></script>
-    <script defer src="/static/js/aa.js?v=13"></script>
+    <script defer src="/static/js/recordings.js?v=14"></script>
+    <script defer src="/static/js/aa.js?v=14"></script>
     <script defer src="/static/js/validation.js?v=13"></script>
+    <script defer src="/static/js/track.js?v=14"></script>
   </head>
   <body>
     <header>
@@ -125,6 +127,12 @@
             >
               每阶段只过目标弯一次。请在游戏里改好数值再标记。本次录制期间暂停向车型基准添加样本。
             </p>
+            <p
+              class="fine"
+              data-en="For lap timing, mark each stage before crossing the line. Cross twice for one complete lap and stop before reaching the target corner again. Return to before the line for the next stage. Never mark on the line."
+            >
+              测圈速时，每阶段先在线前标记，再过线两次完成一圈。冲线后在目标弯前停车，下一阶段回到线前再开始。不要在过线时标记。
+            </p>
             <p id="aba-live-error" role="status"></p>
           </section>
           <div id="rec-panel" hidden>
@@ -169,6 +177,60 @@
               </div>
               <p id="rec-note" class="fine"></p>
             </div>
+            <section id="track" hidden>
+              <details id="track-panel">
+                <summary>
+                  <strong data-en="Track and multi-corner analysis">整圈与多弯分析</strong>
+                  <span class="fine" data-en="Compare the same change across corners and check lap times"
+                    >查看同一改法在各弯的收益、代价与整圈用时</span
+                  >
+                </summary>
+                <p
+                  class="fine"
+                  data-en="For timed tests, record 12 flying A/A laps from before the line through the last finish. Keep the same build, setup, assists, weather and surface. A shorter route can compare corners only."
+                >
+                  测圈速请从计时线前开始录制，连续完成 12 个 A/A
+                  飞圈，最后冲线后再停止。保持改装、调校、辅助、天气和路面一致。区间模板只能比较多弯。
+                </p>
+                <div id="track-controls" hidden>
+                  <div class="rec-picker">
+                    <label
+                      ><span data-en="Template">模板</span
+                      ><select id="track-mode">
+                        <option value="lap" data-en="Timed lap">完整计时圈</option>
+                        <option value="range" data-en="Corners only">多弯参考</option>
+                      </select></label
+                    >
+                    <label
+                      ><span data-en="Two recorded crossings">两次过线间的完整圈</span
+                      ><select id="track-lap"></select
+                    ></label>
+                    <label
+                      ><span data-en="First corner">起始弯</span
+                      ><select id="track-start"></select
+                    ></label>
+                    <label
+                      ><span data-en="Last corner">结束弯</span
+                      ><select id="track-end"></select
+                    ></label>
+                  </div>
+                  <p id="track-scope"></p>
+                  <div id="track-rejected"></div>
+                  <label class="rec-filter aa-confirm">
+                    <input type="checkbox" id="track-confirm" />
+                    <span
+                      data-en="I checked that the template and history share the same profile, build, baseline, assists, route and conditions. I verified there were no collisions, rewinds or shortcuts anywhere on the route."
+                      >已核对模板与历史试验的档案、改装、原设定、辅助、路线及路况一致，全程无碰撞、倒带或抄近路。</span
+                    >
+                  </label>
+                  <button class="primary" id="track-run" disabled data-en="Compare local history">
+                    对照本机历史
+                  </button>
+                </div>
+                <p id="track-state" role="status"></p>
+                <div id="track-report"></div>
+              </details>
+            </section>
             <section id="aa" hidden aria-labelledby="aa-title">
               <div class="aa-head">
                 <h2 id="aa-title" data-en="Same-corner A/A">同弯 A/A 复测</h2>
@@ -218,6 +280,13 @@
                   >
                     沿用本弯和 A/A 的原设定。新录像中连续完成至少三组 A₁ → B →
                     A₂，每趟前登记实际设定，组间不共用 A。
+                  </p>
+                  <p
+                    class="fine"
+                    data-en="For timed tests, use 12 flying A/A laps. Mark each A₁, B and A₂ stage before crossing the line, then cross twice for one complete timed lap. Three groups need nine fresh laps."
+                  >
+                    同时测圈速请用 12 个完整 A/A 飞圈作基准。A₁、B、A₂
+                    每阶段先在线前标记，再过线两次完成一个计时圈。三组共 9 圈。
                   </p>
                   <p id="aba-plan-error" role="status"></p>
                 </form>
