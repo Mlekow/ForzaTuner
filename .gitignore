@@ -50,3 +50,4 @@ data/recordings/
 forzatuner-live-*.json
 forzatuner-last_run-*.json
 forzatuner-replay-*.json
+forzatuner-aa-*.json

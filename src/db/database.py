@@ -14,6 +14,7 @@ DB_PATH = Path(__file__).parent.parent.parent / "data" / "tunes.db"
 
 
 async def init_db() -> None:
+    from .aa import SCHEMA as AA_SCHEMA
     from .baselines import SCHEMA
     from .effects import SCHEMA as EFFECT_SCHEMA
 
@@ -45,6 +46,7 @@ async def init_db() -> None:
         """)
         await db.executescript(SCHEMA)
         await db.executescript(EFFECT_SCHEMA)
+        await db.executescript(AA_SCHEMA)
         await db.commit()
 
 

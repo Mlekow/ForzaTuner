@@ -82,6 +82,7 @@ window.recordingUI = (() => {
       if (stopping) {
         panel(true);
         await list(s.id);
+        if ($('rec-files').value === s.id && s.packets) openIndex(false);
       } else {
         viewMode('live');
         panel(false);
@@ -95,6 +96,7 @@ window.recordingUI = (() => {
   };
   function resetIndex() {
     ++indexId;
+    window.aaUI?.reset();
     index = null;
     $('rec-controls').hidden = true;
     $('rec-open').disabled = !$('rec-files').value;
@@ -314,6 +316,7 @@ window.recordingUI = (() => {
       const data = await api(base + '/' + id + '/index', { reference: a ? geometry(a) : null }, 900000);
       if (seq !== indexId) return;
       recoverPinOrder(data.segments);
+      const fresh = index?.recording.id !== id;
       index = data;
       const meta = data.recording;
       const gaps = data.segments.reduce((n, s) => n + s.gaps, 0);
@@ -333,15 +336,15 @@ window.recordingUI = (() => {
         warning || !data.segments.length,
       );
       $('rec-controls').hidden = !data.segments.length;
-      if (!data.segments.length) return;
+      if (!data.segments.length) return window.aaUI?.reset();
       const old = $('rec-run').value;
       $('rec-run').replaceChildren(
         ...data.segments.map(
           (s, i) => new Option('#' + (i + 1) + ' · ' + s.car.name + ' · ' + sec(s.end_ms - s.start_ms), i),
         ),
       );
-      if (!jump && old) $('rec-run').value = old;
-      if (jump) segmentInfo();
+      if (!jump && !fresh && old) $('rec-run').value = old;
+      if (jump || fresh) segmentInfo();
       $('rec-only').disabled = !data.matching?.matches.length;
       $('rec-only').checked = !$('rec-only').disabled;
       visits(false);
@@ -359,6 +362,14 @@ window.recordingUI = (() => {
           '未找到可自动选择的后续同弯。请手动核对路线、车型和完整性。',
           'No unambiguous later match. Check route, car and coverage.',
         );
+      window.aaUI?.open(data, async (v) => {
+        if (index !== data) return;
+        const ok =
+          v.index == null
+            ? await loadClip(v.segment, Math.max(0, v.offset_ms - 4000), 15000, null, false, v.offset_ms)
+            : await viewBend(data.bends[v.index]);
+        if (ok) $('rec-player').scrollIntoView({ block: 'center' });
+      });
       if (jump && prior === requestId) await ($('rec-jump').disabled ? loadClip(0, 0, 15000) : jumpToBend());
     } catch (error) {
       if (seq === indexId)
@@ -380,8 +391,10 @@ window.recordingUI = (() => {
     loadClip(+$('rec-run').value, Math.round(+$('rec-offset').value * 1000), +$('rec-width').value * 1000);
   };
   function jumpToBend() {
-    const c = index.bends[+$('rec-bends').value],
-      s = index.segments[c.segment];
+    return viewBend(index.bends[+$('rec-bends').value]);
+  }
+  function viewBend(c) {
+    const s = index.segments[c.segment];
     const span = [15000, 30000, 60000].find((t) => t >= c.end_ms - c.start_ms + 6000) || 60000;
     const offset = Math.max(
       0,
@@ -390,7 +403,7 @@ window.recordingUI = (() => {
     return loadClip(c.segment, offset, span, c);
   }
   $('rec-jump').onclick = jumpToBend;
-  async function loadClip(segment, offset, width, target = null, resume = false) {
+  async function loadClip(segment, offset, width, target = null, resume = false, seek = null) {
     pause();
     const seq = ++requestId;
     const src = index;
@@ -412,9 +425,21 @@ window.recordingUI = (() => {
             'Target not resolved. Check coverage and signal quality.',
           ),
         );
-      if (!(await present(data, seq, matchIndex < 0 ? null : matchIndex))) return;
-      if (!target) scrubTo(0);
+      // A missed or unresolved passage must never select a neighboring bend.
+      const explicit = target || seek != null ? matchIndex : null;
+      if (!(await present(data, seq, explicit))) return;
+      if (seek != null) {
+        const frame = data.trace.findIndex((f) => f.timestamp_ms >= data.replay.segment_start_ms + seek);
+        scrubTo(frame < 0 ? data.trace.length - 1 : frame);
+        notify(
+          tr(
+            '这里没有独立完整的目标弯，已定位经过帧。',
+            'No intact target bend. Showing the crossing frame.',
+          ),
+        );
+      } else if (!target) scrubTo(0);
       if (resume) play();
+      return true;
     } catch (error) {
       if (seq === requestId) fail(error);
     }

@@ -1,18 +1,26 @@
 """Local-only recording controls and read-only offline review."""
 
+import sqlite3
 import threading
 from contextlib import contextmanager
+from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from src.api.learning import attach
+from src.db import aa, baselines
 from src.telemetry.recording import Recorder
+from src.tuning.aa_targets import suggest_targets
 from src.tuning.matching import match_bends
+from src.tuning.priorities import CHECKS
+from src.tuning.repeatability import analyze_aa
 from src.tuning.replay import CLIP_MS, open_replay
+from src.tuning.visits import discover_visits
 
 router = APIRouter()
 recorder = Recorder(Path(__file__).resolve().parents[2] / "data" / "recordings")
@@ -29,6 +37,8 @@ def _errors():
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    except sqlite3.Error as exc:
+        raise HTTPException(503, "Cannot access local A/A annotations or baseline") from exc
     except OSError as exc:
         raise HTTPException(503, "Cannot access local recording storage") from exc
 
@@ -85,8 +95,9 @@ class IndexRequest(BaseModel):
 def timeline(recording_id: str, request: IndexRequest):
     with _errors():
         replay = open_replay(recorder, recording_id)
+        reference = request.reference.model_dump() if request.reference else None
         return JSONResponse(
-            replay.timeline(request.reference.model_dump() if request.reference else None)
+            {**replay.timeline(reference), "aa_targets": suggest_targets(replay, reference)}
         )
 
 
@@ -103,3 +114,125 @@ def playback(
         if not clip["run_id"].startswith("replay-"):
             attach(clip)
         return JSONResponse(clip)
+
+
+class AARequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    target: int = Field(ge=0)
+    confirmed: StrictBool = False
+
+
+class Annotation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: Literal["normal", "push", "loose", "mixed", "uncertain"]
+    phase: Literal["entry", "mid", "exit", "unknown"] = "unknown"
+    severity: int = Field(default=0, ge=0, le=5)
+    note: str = Field(default="", max_length=240)
+    disturbed: StrictBool = False
+
+
+class LabelRequest(AARequest):
+    visit_id: str = Field(min_length=1, max_length=80)
+    label: Annotation | None
+
+
+_scan_lock = threading.Lock()
+
+
+@lru_cache(maxsize=2)
+def _discover(replay, target):
+    return discover_visits(replay, target)
+
+
+def _visit_keys(replay, visits, target):
+    # Anchor labels to original detected intervals, even for split passages.
+    # With no detected interval a crossing time depends on the target planes.
+    used = set()
+    for v in visits:
+        if v["fragments"]:
+            first, last = v["fragments"][0], v["fragments"][-1]
+            a, b = replay.bends[first], replay.bends[last]
+            stamp = f"{a[0]}.{a[1]['start_ms']}-{b[0]}.{b[1]['end_ms']}"
+        else:
+            stamp = f"t{target}.p{v['offset_ms']}"
+        prefix = f"{v['segment']}.{stamp}"
+        key, i = prefix, 1
+        while key in used:
+            i += 1
+            key = f"{prefix}.{i}"
+        used.add(key)
+        yield key
+
+
+def _aa_report(recording_id, request):
+    replay = open_replay(recorder, recording_id)
+    with _scan_lock:
+        rows = _discover(replay, request.target)
+    keys = list(_visit_keys(replay, rows, request.target))
+    meta = replay.info
+    recovered = any(s.run_id.startswith("replay-") for s in replay.segments)
+    integrity = not (
+        recovered or meta["incomplete"] or meta["dropped"] or meta["error"] or replay.invalid
+    )
+    if isinstance(request, LabelRequest):
+        if recovered or meta["incomplete"]:
+            raise RuntimeError("Recovered recordings are read only")
+        if request.visit_id not in keys:
+            raise ValueError("Visit not found in this recording and target")
+        aa.annotate(
+            recording_id, request.visit_id, request.label.model_dump() if request.label else None
+        )
+
+    notes = {} if recovered else aa.labels(recording_id)
+    # Only the scan is cached. Refresh annotations and frozen baseline verdicts
+    # so a correction, completed worker job or reset takes effect immediately.
+    visits = deepcopy(rows)
+    history = {}
+    for key, v in zip(keys, visits, strict=True):
+        v["label"] = notes.get(key)
+        run = v["run"]
+        if run and not run["run_id"].startswith("replay-"):
+            rid, c = run["run_id"], run["corner"]
+            if rid not in history:
+                history[rid] = baselines.lookup(rid, run["car"])
+            result = history[rid].get((c["start_ms"], c["end_ms"]))
+            if result:
+                c["benchmark"] = result
+
+    analysis = analyze_aa(visits, confirmed=request.confirmed, integrity=integrity)
+    for key, v in zip(keys, analysis["visits"], strict=True):
+        v["visit_id"] = key
+        v["label_scope"] = "passage" if v["fragments"] else "template"
+    for record in [analysis["diagnosis"], *analysis["visits"]]:
+        if record["cause"] in CHECKS:
+            record["cause_zh"] = CHECKS[record["cause"]][0]
+    seg, bend = replay.bends[request.target]
+    return JSONResponse(
+        {
+            "schema": "forzatuner-aa-v1",
+            "recording_id": recording_id,
+            "target_index": request.target,
+            "car": replay.segments[seg].car,
+            "direction": bend["direction"],
+            "capture": {
+                "incomplete": meta["incomplete"],
+                "dropped": meta["dropped"],
+                "invalid": replay.invalid,
+                "ignored": replay.ignored,
+                "recovered": recovered,
+            },
+            **analysis,
+        }
+    )
+
+
+@router.post("/api/recordings/{recording_id}/aa")
+def repeatability(recording_id: str, request: AARequest):
+    with _errors():
+        return _aa_report(recording_id, request)
+
+
+@router.post("/api/recordings/{recording_id}/aa/label")
+def label_visit(recording_id: str, request: LabelRequest):
+    with _errors():
+        return _aa_report(recording_id, request)
