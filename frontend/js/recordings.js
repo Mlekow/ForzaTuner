@@ -27,6 +27,7 @@ window.recordingUI = (() => {
   }
   function status(s) {
     state = s;
+    window.abaUI?.status(s);
     const status = $('rec-status');
     $('recorder').classList.toggle('recording', s.active);
     toggle.lastElementChild.textContent = s.active
@@ -71,13 +72,17 @@ window.recordingUI = (() => {
     $('rec-panel').hidden = !open;
     $('rec-library').setAttribute('aria-expanded', String(open));
   }
-  toggle.onclick = async () => {
+  toggle.onclick = () => control();
+  async function control(trial = null) {
     if (busy || !state) return;
+    if (trial && state.active) throw new Error('Active recording');
     const stopping = state.active;
     ++pollId;
     busy = toggle.disabled = true;
     try {
-      const s = await api(base, stopping ? { action: 'stop', id: state.id } : { action: 'start' }, 30000);
+      const s = trial
+        ? await api(base + '/' + trial.id + '/aba/start', trial.body, 900000)
+        : await api(base, stopping ? { action: 'stop', id: state.id } : { action: 'start' }, 30000);
       status(s);
       if (stopping) {
         panel(true);
@@ -86,17 +91,23 @@ window.recordingUI = (() => {
       } else {
         viewMode('live');
         panel(false);
+        if (trial) {
+          resetIndex();
+          $('aba-live').scrollIntoView({ block: 'center' });
+        }
       }
     } catch (error) {
+      if (trial) throw error;
       fail(error);
     } finally {
       busy = false;
       await pollStatus();
     }
-  };
+  }
   function resetIndex() {
     ++indexId;
     window.aaUI?.reset();
+    window.abaUI?.reset();
     index = null;
     $('rec-controls').hidden = true;
     $('rec-open').disabled = !$('rec-files').value;
@@ -113,7 +124,8 @@ window.recordingUI = (() => {
         ...all.map(
           (item) =>
             new Option(
-              (item.incomplete ? tr('不完整 · ', 'Incomplete · ') : '') +
+              (item.validation ? 'A/B/A · ' : '') +
+                (item.incomplete ? tr('不完整 · ', 'Incomplete · ') : '') +
                 (item.started_at ? new Date(item.started_at).toLocaleString() : item.id) +
                 ' · ' +
                 clock(item.duration_ms) +
@@ -336,7 +348,12 @@ window.recordingUI = (() => {
         warning || !data.segments.length,
       );
       $('rec-controls').hidden = !data.segments.length;
-      if (!data.segments.length) return window.aaUI?.reset();
+      window.aaUI?.reset();
+      window.abaUI?.reset();
+      if (!data.segments.length) {
+        if (meta.validation) window.abaUI?.open(data, () => {});
+        return;
+      }
       const old = $('rec-run').value;
       $('rec-run').replaceChildren(
         ...data.segments.map(
@@ -362,7 +379,8 @@ window.recordingUI = (() => {
           '未找到可自动选择的后续同弯。请手动核对路线、车型和完整性。',
           'No unambiguous later match. Check route, car and coverage.',
         );
-      window.aaUI?.open(data, async (v) => {
+      const analysisUI = meta.validation ? window.abaUI : window.aaUI;
+      analysisUI?.open(data, async (v) => {
         if (index !== data) return;
         const ok =
           v.index == null
@@ -370,7 +388,8 @@ window.recordingUI = (() => {
             : await viewBend(data.bends[v.index]);
         if (ok) $('rec-player').scrollIntoView({ block: 'center' });
       });
-      if (jump && prior === requestId) await ($('rec-jump').disabled ? loadClip(0, 0, 15000) : jumpToBend());
+      if (!meta.validation && jump && prior === requestId)
+        await ($('rec-jump').disabled ? loadClip(0, 0, 15000) : jumpToBend());
     } catch (error) {
       if (seq === indexId)
         hint(
@@ -515,5 +534,5 @@ window.recordingUI = (() => {
   document.addEventListener('visibilitychange', () => (document.hidden ? pause() : pollStatus()));
   pollStatus();
   setInterval(pollStatus, 2000);
-  return { pause, readout, present, referenceChanged, showSpatial };
+  return { pause, readout, present, referenceChanged, showSpatial, control, status };
 })();

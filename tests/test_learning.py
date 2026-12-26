@@ -176,6 +176,20 @@ class LiveBaselineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status_code, 200)
         return res.json()["attribution"]
 
+    async def test_validation_freeze_travels_with_job_without_changing_learning_settings(self):
+        first = await self.drive(0, 42, 12.8)
+        for f in pass_frames(1, 42, 12.8):
+            run = self.store.update(f)
+            if run:
+                self.learn.receive(run, f, freeze=True)
+        await self.learn.queue.join()
+        car = first["car"]
+        self.assertTrue(baselines.status(car)["enabled"])
+        self.assertEqual(baselines.status(car)["stored"], 1)
+        self.assertEqual(baselines.status(car)["last"], "frozen")
+        await self.drive(2, 42, 12.8)
+        self.assertEqual(baselines.status(car)["stored"], 2)
+
     async def test_two_cars_same_observed_slip_different_setup_decisions(self):
         for ordinal, normal, status in [(42, 12.8, "personal_test"), (43, 9.7, "personal_hold")]:
             for i in range(5):

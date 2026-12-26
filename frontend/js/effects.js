@@ -553,5 +553,5 @@ const trialEffects = (() => {
     };
   }
 
-  return { catalog, describe, pending, editor, render, history };
+  return { catalog, describe, pending, editor, render, history, risks, metricNames, unit };
 })();

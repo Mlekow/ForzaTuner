@@ -52,6 +52,14 @@ class Repeatability(TestCase):
             self.assertEqual(held["metrics"], ready["metrics"])
             self.assertIsNone(held["parameter"])
 
+    def test_validation_anchor_belongs_to_the_dominant_pattern(self):
+        visits = series()
+        for visit in visits[:2]:
+            corner(visit)["test"] = "travel"
+        report = analyze_aa(visits, confirmed=True)
+        self.assertEqual(report["diagnosis"]["dominant"], 5)
+        self.assertEqual(report["diagnosis"]["anchor_pass"], 3)
+
     def test_empty_and_unpaired(self):
         empty = analyze_aa([])
         self.assertFalse(empty["ready"])

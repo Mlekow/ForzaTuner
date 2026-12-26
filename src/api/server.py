@@ -22,7 +22,7 @@ from pydantic import (
     model_validator,
 )
 
-from src.api import recordings
+from src.api import recordings, validation
 from src.api.evidence import Bias, Dynamics, restore_evidence
 from src.api.learning import LiveLearning, attach, hydrate
 from src.db import baselines, effects
@@ -83,8 +83,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     recorder = recordings.recorder
 
     def receive(run_id, frame):
-        recorder.mark_run(run_id)
-        learning.receive(run_id, frame)
+        frozen = recorder.mark_run(run_id)
+        learning.receive(run_id, frame, freeze=frozen)
 
     listener.on_datagram = recorder.receive
     listener.on_frame = receive
@@ -133,6 +133,7 @@ app = FastAPI(
 )
 
 app.include_router(recordings.router)
+app.include_router(validation.router)
 
 # Mount front-end static files
 if os.path.exists(FRONTEND_DIR):
@@ -276,6 +277,9 @@ def _car():
 @app.get("/api/learning")
 def learning_status():
     current = baselines.status(_car())
+    state = recordings.recorder.status()
+    if state["active"] and state.get("validation"):
+        current["validation_frozen"] = True
     if getattr(app.state, "learning", None) and app.state.learning.error:
         current["last"] = "error"
     return current
@@ -284,13 +288,20 @@ def learning_status():
 async def _change(label, enabled, reset=None):
     if not label.strip() or not label.isprintable():
         raise HTTPException(422, "Use a visible profile label")
+    if not recordings._actions.acquire(blocking=False):
+        raise HTTPException(409, "Recording controls are busy")
     try:
+        state = recordings.recorder.status()
+        if state["active"] and state.get("validation"):
+            raise HTTPException(409, "Keep the original profile during A/B/A")
         if learner := getattr(app.state, "learning", None):
             await learner.change(label.strip(), enabled, reset)
         else:
             await asyncio.to_thread(baselines.configure, label.strip(), enabled, reset)
     except ValueError as exc:
         raise HTTPException(409, "Active profile changed") from exc
+    finally:
+        recordings._actions.release()
     return await asyncio.to_thread(learning_status)
 
 

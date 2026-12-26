@@ -273,6 +273,7 @@ def _diagnosis(accepted, rows, visits):
         ),
         "repeated": len(patterns),
         "dominant": len(dominant),
+        "anchor_pass": dominant[0]["first"] if dominant else None,
         "minimum": max(4, ceil(0.8 * len(accepted))),
         "axis": pattern[0],
         "cause": pattern[1],

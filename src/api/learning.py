@@ -20,14 +20,18 @@ class LiveLearning:
     def __init__(self, revision):
         self.collector = BendCollector()
         self.revision = revision
+        self._frozen = False
         self.queue = asyncio.Queue(maxsize=16)
         self.error = False
         self.lock = asyncio.Lock()
 
-    def receive(self, run_id, frame):
+    def receive(self, run_id, frame, *, freeze=False):
+        if freeze != self._frozen:
+            self._frozen = freeze
+            self.collector = BendCollector()
         for frames, start in self.collector.feed(run_id, frame):
             try:
-                self.queue.put_nowait((run_id, frames, start, self.revision))
+                self.queue.put_nowait((run_id, frames, start, self.revision, freeze))
             except asyncio.QueueFull:
                 self.error = True
                 logger.warning("Baseline worker behind, skipping a bend")

@@ -27,6 +27,8 @@ window.aaUI = (() => {
   const reasons = {
     ...conditionLabels,
     ...problems,
+    slip_front_missing: tr('前轴有轮胎侧滑通道全程为零', 'No front slip signal'),
+    slip_rear_missing: tr('后轴有轮胎侧滑通道全程为零', 'No rear slip signal'),
     handbrake: tr('手刹', 'Handbrake'),
     impact: tr('疑似碰撞', 'Possible impact'),
     kerb: tr('压路肩', 'Kerb'),
@@ -93,6 +95,7 @@ window.aaUI = (() => {
     revision = 0;
   function reset() {
     revision++;
+    window.abaUI?.prepare(null);
     session = result = null;
     dialog.close();
     root.hidden = true;
@@ -153,6 +156,7 @@ window.aaUI = (() => {
     );
   }
   async function check(edit) {
+    window.abaUI?.prepare(null);
     const seq = ++revision;
     const target = +menu.value;
     const body = { target, confirmed: verified.checked, ...edit };
@@ -215,8 +219,8 @@ window.aaUI = (() => {
     ['aa-phase', where],
   ])
     $(id).replaceChildren(...Object.entries(options).map(([k, text]) => new Option(text, k)));
-  function annotate(v) {
-    focus = v.visit_id;
+  function annotate(v, onSave = check) {
+    focus = { id: v.visit_id, onSave };
     $('aa-caption').textContent = tr('第 ' + v.no + ' 趟 · 手感标注', 'Pass ' + v.no + ' · Driver notes');
     if (v.label_scope === 'template')
       $('aa-caption').textContent += tr(
@@ -233,7 +237,7 @@ window.aaUI = (() => {
   }
   function save(label) {
     dialog.close();
-    check({ visit_id: focus, label });
+    focus.onSave({ visit_id: focus.id, label });
   }
   $('aa-clear').onclick = () => save(null);
   $('aa-cancel').onclick = () => dialog.close();
@@ -463,21 +467,23 @@ window.aaUI = (() => {
       wrap,
     );
   }
-  function pass(v, r) {
+  function pass(v, r, play = session?.play, onSave = check, reasonText = show) {
     const box = node('div', null, 'aa-pass');
     const head = node('div', null, 'aa-head');
     head.append(
       node('b', tr('第 ' + number(v.no) + ' 趟', 'Pass ' + number(v.no))),
       node('span', states[v.status], v.status),
       node('span', '#' + (1 + v.segment) + ' +' + sec(v.offset_ms), 'fine'),
-      buttons(tr('回放', 'Replay'), () => session.play(v)),
+      buttons(tr('回放', 'Replay'), () => play(v)),
     );
     if (!r.capture.incomplete && !r.capture.recovered)
       head.append(
-        buttons(v.label ? tr('编辑标注', 'Edit note') : tr('标注手感', 'Add note'), () => annotate(v)),
+        buttons(v.label ? tr('编辑标注', 'Edit note') : tr('标注手感', 'Add note'), () =>
+          annotate(v, onSave),
+        ),
       );
     box.append(head);
-    if (v.reasons.length) box.append(node('strong', v.reasons.map(show).join(sep), 'aa-alert'));
+    if (v.reasons.length) box.append(node('strong', v.reasons.map(reasonText).join(sep), 'aa-alert'));
     for (const [key, ms] of Object.entries(v.signals_ms))
       box.append(
         node('div', show(key) + sep + tr('相对入弯 ', 'From entry ') + signed(ms, 0) + ' ms', 'aa-alert'),
@@ -653,6 +659,7 @@ window.aaUI = (() => {
     verdict(data);
     statistics(data);
     ledger(data);
+    if (data.ready) window.abaUI?.prepare(data);
   }
-  return { reset, open };
+  return { reset, open, pass, show, shift };
 })();

@@ -1,4 +1,4 @@
-#aa {
+:is(#aa, #aba) {
   padding: 14px 0;
   border-bottom: 1px solid var(--edge);
   overflow-wrap: anywhere;
@@ -70,26 +70,26 @@
 #aa-verdict > p:not(.fine) {
   padding: 0;
 }
-#aa .pending {
+:is(#aa, #aba) .pending {
   color: var(--accent);
 }
-#aa .accepted {
+:is(#aa, #aba) .accepted {
   color: var(--green);
 }
-#aa .rejected,
-#aa .aa-alert {
+:is(#aa, #aba) .rejected,
+:is(#aa, #aba) .aa-alert {
   color: var(--red);
 }
-#aa .withheld {
+:is(#aa, #aba) .withheld {
   color: var(--sub);
 }
-#aa details {
+:is(#aa, #aba) details {
   font-size: 13px;
 }
-#aa summary {
+:is(#aa, #aba) summary {
   cursor: pointer;
 }
-#aa-stats > summary,
+:is(#aa-stats, #aba-stats) > summary,
 #aa-ledger > summary {
   margin-top: 12px;
   font-size: 14px;
@@ -100,21 +100,21 @@
   overflow: auto;
   margin-top: 8px;
 }
-#aa-stats table {
+:is(#aa-stats, #aba-stats) table {
   width: 100%;
   border-collapse: collapse;
   white-space: nowrap;
 }
-#aa-stats th,
-#aa-stats td {
+:is(#aa-stats, #aba-stats) th,
+:is(#aa-stats, #aba-stats) td {
   padding: 6px 10px;
   text-align: right;
   border-bottom: 1px solid var(--edge);
 }
-#aa-stats th {
+:is(#aa-stats, #aba-stats) th {
   background: var(--well);
 }
-#aa-stats tr > :first-child {
+:is(#aa-stats, #aba-stats) tr > :first-child {
   text-align: left;
   position: sticky;
   left: 0;
