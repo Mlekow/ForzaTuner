@@ -196,6 +196,9 @@ class TelemetryData:
                 "g_lateral": round(self.g_force_lateral, 3),
                 "g_longitudinal": round(self.g_force_longitudinal, 3),
                 "yaw": round(self.yaw, 4),
+                "yaw_rate_rad_s": round(self.angular_velocity_y, 6),
+                "velocity_x_ms": round(self.velocity_x, 4),
+                "velocity_z_ms": round(self.velocity_z, 4),
                 "pitch": round(self.pitch, 4),
                 "roll": round(self.roll, 4),
             },
@@ -203,6 +206,7 @@ class TelemetryData:
             "suspension_meters": self.suspension_travel_meters.to_dict(),
             "tire": {
                 "slip_ratio": self.tire_slip_ratio.to_dict(),
+                "wheel_speed_rad_s": self.wheel_rotation_speed.to_dict(),
                 "slip_angle": self.tire_slip_angle.to_dict(),
                 "combined_slip": self.tire_combined_slip.to_dict(),
                 "temp": self.tire_temp.to_dict(),

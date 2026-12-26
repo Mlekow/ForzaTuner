@@ -14,6 +14,10 @@ const graph = (() => {
       [tr('前轴侧滑', 'Front slip'), 'accent', (f) => slip(f, 'fl', 'fr'), 2, ''],
       [tr('后轴侧滑', 'Rear slip'), 'blue', (f) => slip(f, 'rl', 'rr'), 2, ''],
     ],
+    [
+      [tr('|转向|', '|Steer|'), 'purple', (f) => (Math.abs(f.input.steer) * 100) / 127, 0, '%'],
+      [tr('|横摆|', '|Yaw|'), 'green', (f) => (Math.abs(f.motion.yaw_rate_rad_s) * 180) / Math.PI, 1, '°/s'],
+    ],
   ];
   const color = (key) =>
     getComputedStyle(document.documentElement)
@@ -87,6 +91,7 @@ const graph = (() => {
       [speedMax, rpmMax],
       [100, 100],
       [slipMax, slipMax],
+      [100, Math.max(40, 20 * Math.ceil(Math.max(...frames.map(lines[3][1][2])) / 20))],
     ];
     const grid = color('grid'),
       accent = color('accent');
@@ -96,7 +101,7 @@ const graph = (() => {
       const { ctx, w, h } = shape;
       const l = 34,
         r = w - 40,
-        bottom = h - (k === 2 ? 22 : 9),
+        bottom = h - (k === 3 ? 22 : 9),
         height = bottom - 9;
       const x = (time) => l + ((time - start) / span) * (r - l);
       const y = (frac) => bottom - frac * height;
@@ -105,7 +110,7 @@ const graph = (() => {
       for (let i = 0; i <= steps; i++) {
         const time = start + (i / steps) * span;
         rule(ctx, x(time), y(0), x(time), y(1), grid);
-        if (k === 2)
+        if (k === 3)
           ctx.fillText(((time - (reviewing ? start : end)) / 1000).toFixed(1) + 's', x(time), h - 7);
       }
       for (let i = 0; i <= 4; i++) {
@@ -114,9 +119,9 @@ const graph = (() => {
         if (i % 2 && h < 116) continue;
         ctx.textAlign = 'right';
         ctx.fillText(String(v * max[k][0]), l - 7, y(v));
-        if (k === 0) {
+        if (k === 0 || k === 3) {
           ctx.textAlign = 'left';
-          ctx.fillText(String(v * rpmMax), r + 6, y(v));
+          ctx.fillText(String(v * max[k][1]), r + 6, y(v));
         }
       }
       if (k === 2) {
@@ -131,6 +136,13 @@ const graph = (() => {
           b = x(bend.end_ms);
         ctx.fillStyle = accent + '14';
         ctx.fillRect(a, y(1), b - a, height);
+        if (bend.event) {
+          const focus = bend.start_ms + bend.event.offset_ms;
+          const lo = x(Math.max(bend.start_ms, focus - 200)),
+            hi = x(Math.min(bend.end_ms, focus + 200));
+          ctx.fillStyle = accent + '25';
+          ctx.fillRect(lo, y(1), hi - lo, height);
+        }
         [a, b].forEach((v) => rule(ctx, v, y(0), v, y(1), accent + '66'));
       }
       const cursor = selected ? x(selected.timestamp_ms) : l;

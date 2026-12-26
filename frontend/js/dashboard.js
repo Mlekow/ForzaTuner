@@ -50,6 +50,7 @@ function viewMode(next) {
   $('drive').hidden = view === 'setup';
   $('engineer').hidden = view !== 'review';
   $('experiment').hidden = true;
+  $('dynamics').hidden = true;
   comparisonId++;
   $('layout').classList.toggle('frozen', view === 'review');
   $('observations').hidden = true;

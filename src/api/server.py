@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, FiniteFloat, model_validator
 
+from src.api.evidence import Bias, Dynamics, restore_evidence
 from src.db.database import (
     delete_tune,
     get_tune,
@@ -291,6 +292,9 @@ class Corner(BaseModel):
     brake_pct: FiniteFloat | None = Field(default=None, ge=0, le=100)
     entry_temp_c: FiniteFloat | None = None
     # Optional so old pins still support raw deltas. Missing inputs block attribution.
+    bias: Bias = "none"
+    dynamics: Dynamics | None = None
+    travel_limit_ms: int = Field(default=0, ge=0, le=60000)
     profile: InputProfile | None = None
     event: SlipEvent | None = None
     test: str | None = Field(default=None, max_length=32)
@@ -330,7 +334,11 @@ class Experiment(BaseModel):
         fields = {"a", "b", "intent"}
         if self.restored:
             fields.add("restored")
-        return self.model_dump(by_alias=True, include=fields)
+        payload = self.model_dump(by_alias=True, include=fields)
+        for key in fields - {"intent"}:
+            run = payload[key]
+            restore_evidence(run["corner"], run["car"]["drivetrain"])
+        return payload
 
 
 @app.post("/api/tune/compare")

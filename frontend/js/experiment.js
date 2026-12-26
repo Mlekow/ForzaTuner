@@ -34,6 +34,12 @@ $('clear').onclick = () => {
 $('intent').onchange = () => showCompare($('intent').value);
 
 const outcomes = {
+  setup_test: ['只试一项调校', '确认已排除操作干扰、零件可调，再尝试下列改动。', 'One setup experiment'],
+  motion: [
+    '车身响应未能印证',
+    '检查侧滑前后的数据。两次响应不一致或记录不完整时，先不改车。',
+    'Response not corroborated',
+  ],
   missing: [
     '缺少可核对的输入',
     '录入弯前至少半秒、完整弯道和胎温。旧基准只能查看差值。',
@@ -43,6 +49,11 @@ const outcomes = {
   inputs: ['驾驶输入有变化', '先复现相同操作，暂不把差异归给调校。', 'Inputs differ'],
   driver: ['操作变化可见', '保持车辆设定，只重复这一项操作，检查效果是否稳定。', 'Driving test'],
   unknown: ['需要说明改动', '游戏没有提供调校滑块。请选择 B 趟改了什么。', 'Change unknown'],
+  hold: [
+    '相同症状已复现',
+    '暂时无法定位到一个可调部件。保持设定，按原因提示先验证驾驶动作或路面。',
+    'Repeated symptom, hold setup',
+  ],
   variable: ['尚未复现稳定倾向', '保持设定，复核入弯速度、走线和侧滑出现的位置。', 'Repeat needed'],
   front_arb: ['前轴侧滑重复出现', tests.front_arb, 'Repeated front slip'],
   rear_arb: ['后轴侧滑重复出现', tests.rear_arb, 'Repeated rear slip'],
@@ -53,7 +64,11 @@ const outcomes = {
   ],
   no_signal: ['差异不够明确', '暂时保留 A，再多跑几趟。', 'No clear difference'],
   drift: ['两次基准差异较大', '暂时无法分离 B 的效果。先用原设定复跑。', 'Baseline changed'],
-  tradeoff: ['侧滑减少，存在代价', '再核对出弯速度和另一轴的侧滑，暂不推荐保留 B。', 'Check the trade-off'],
+  tradeoff: [
+    '侧滑减少，存在代价',
+    '再核对车轮纵滑、悬架行程、出弯速度和另一轴侧滑，暂不推荐保留 B。',
+    'Check the trade-off',
+  ],
   candidate: ['值得继续验证', 'B 的目标轴侧滑占比低于两次 A。重复整组试验，并检查圈速。', 'Promising result'],
   worse: ['B 的侧滑更多', '两次 A 的目标轴侧滑占比都更低。恢复 A 后再核对。', 'Higher slip with B'],
 };
@@ -87,6 +102,18 @@ function showDecision(out, result) {
     node('strong', (pair ? pair + ' · ' : '') + tr(title, titleEn)),
     node('p', tr(message, decision.advice)),
   );
+  if (decision.flags?.includes('entry') && !pair) {
+    tip.append(
+      node(
+        'p',
+        tr(
+          '先按 A 的速度入弯，再看同轴侧滑是否仍出现。只凭两趟速度差不能认定入弯过快。',
+          'First match the entry speed of A. A difference alone does not establish excessive speed.',
+        ),
+        'fine',
+      ),
+    );
+  }
   if (decision.flags?.length)
     tip.append(node('div', decision.flags.map((k) => conditions[k]).join(' · '), 'caution'));
   for (const c of decision.changes || []) {
@@ -109,6 +136,15 @@ function showDecision(out, result) {
       ),
     );
   }
+  for (const key of decision.new_power_slip || []) {
+    const axle = key.startsWith('front') ? tr('前轴', 'Front ') : tr('后轴', 'Rear ');
+    const wheels = key.endsWith('both')
+      ? tr('两轮同时纵滑', 'both tires slipping')
+      : tr('内轮单独纵滑', 'inside tire slipping');
+    tip.append(
+      node('div', tr('B 新增给油纵滑 · ', 'New power slip in B · ') + axle + wheels + ' ≥ 120 ms', 'caution'),
+    );
+  }
   if (decision.shares_pct) {
     const label = decision.axis === 'front' ? tr('前轴', 'Front') : tr('后轴', 'Rear');
     tip.append(
@@ -119,6 +155,7 @@ function showDecision(out, result) {
     );
   }
   if (['front_arb', 'rear_arb'].includes(decision.status)) arbTarget(tip, decision.status);
+  else if (decision.adjustment) settingTarget(tip, decision.adjustment);
   out.append(tip);
 }
 

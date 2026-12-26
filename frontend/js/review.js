@@ -40,8 +40,11 @@ async function loadReview(sample) {
       '/api/tune/review?' + (sample ? 'sample=' + sample : 'seconds=' + $('seconds').value),
     );
     if (seq !== requestId) return;
+    // All demos have the same bends. Preserve the selected bend when
+    // switching variants, but do not assume live window indices are stable.
+    selectedCorner =
+      sample && report?.source === 'sample' && data.corners[selectedCorner] ? selectedCorner : 0;
     report = data;
-    selectedCorner = 0;
     viewMode('review');
   } catch (e) {
     if (seq === requestId) fail(e);
@@ -135,6 +138,7 @@ function selectCorner(i) {
   comparisonId++;
   $('experiment').hidden = true;
   $('ab').hidden = !c;
+  renderDynamics(c);
   finding.replaceChildren();
   if (!c) {
     held = null;
@@ -172,7 +176,11 @@ function selectCorner(i) {
     ? tr('弯道片段不完整', 'Partial corner')
     : !c.clean
       ? tr('这段有干扰，建议复跑', 'Disturbed corner · retry')
-      : labels[c.bias];
+      : c.dynamics?.motion?.state !== 'supported' && ['front', 'rear'].includes(c.bias)
+        ? c.bias === 'front'
+          ? tr('前轴侧滑偏高', 'Higher front slip')
+          : tr('后轴侧滑偏高', 'Higher rear slip')
+        : labels[c.bias];
   finding.append(
     node('div', from + ' – ' + to + '   ·   ' + c.frames + tr(' 帧', ' frames'), 'tag'),
     node('h3', title),
@@ -250,7 +258,10 @@ function selectCorner(i) {
   }
   const tip = node('div', null, 'tip');
   tip.id = 'single-tip';
-  tip.append(node('strong', tr('单趟建议', 'Single-pass test')), node('p', tr(tests[c.test], c.suggestion)));
+  const plan = c.dynamics?.priorities;
+  const advice =
+    plan && c.clean && c.complete ? tr(plan.first_zh, plan.first) : tr(tests[c.test], c.suggestion);
+  tip.append(node('strong', tr('单趟建议', 'Single-pass test')), node('p', advice));
   finding.append(tip);
   $('pin').disabled = !c.complete || !c.clean;
   seekSlip(c);

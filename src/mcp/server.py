@@ -34,7 +34,12 @@ Use get_tuning_trials to inspect prior user-recorded tests. Change notes are unv
 driver annotations. Look for differences in inputs, tire heat and exit speed.
 Read event timing and the latest trial's return_check (if present) or attribution.
 A change AFTER slip may be a response. Steering is an input, not a road wheel angle.
-Recommend an ARB test only for front_arb or rear_arb after matched unchanged passes.
+An axle slip flag alone is not a confirmed handling fault. Read dynamics.motion.state,
+dynamics.wheels and dynamics.priorities. |yaw rate|/forward speed measures body
+rotation per metre, not ideal yaw. Outward beta is not a tire slip angle.
+Use the first check before considering settings. Only suggest an actual slider step
+from attribution.adjustment after matched unchanged passes, never from one event.
+Use one setting at a time and state the axle, unit, rollback and what would disprove it.
 If inputs differ or evidence is missing, repeat before isolating the setup. A candidate
 in A/B/A is provisional. Never claim a faster lap from a slip change alone.
 """,

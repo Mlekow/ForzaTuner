@@ -39,12 +39,15 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
             "review",
             "experiment",
             "input-chart",
+            "motion",
         ):
             path = "/static/js/" + file + ".js"
             self.assertIn(path, page)
             self.assertEqual((await self.client.get(path)).status_code, 200)
         css = (await self.client.get("/static/css/style.css")).text
         self.assertIn(".hud {", css)
+        self.assertIn("/static/css/motion.css", page)
+        self.assertIn(".motion-panel", (await self.client.get("/static/css/motion.css")).text)
         self.assertNotIn("<!doctype", css.lower())
 
     async def test_car_name_write_on_temp_file(self):

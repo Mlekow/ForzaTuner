@@ -8,6 +8,7 @@ from math import dist
 from src.telemetry.packet import TelemetryData
 
 from .attribution import assess_pair, check_return
+from .dynamics import diagnose_corner
 from .inputs import (
     CONTEXT_MS,
     MAX_INPUT_GAP_MS,
@@ -156,7 +157,7 @@ def _summarize(group: list[TelemetryData], complete: bool, prior, edges) -> dict
         return [round(f.position_x, 1), round(f.position_y, 1), round(f.position_z, 1)]
 
     middle = min(group, key=lambda f: abs(f.timestamp_ms - start.timestamp_ms - duration / 2))
-    return {
+    corner = {
         "start_ms": start.timestamp_ms,
         "end_ms": end.timestamp_ms,
         "duration_ms": duration,
@@ -186,6 +187,12 @@ def _summarize(group: list[TelemetryData], complete: bool, prior, edges) -> dict
         "test": test,
         "suggestion": TESTS[test],
     }
+    corner["dynamics"] = diagnose_corner(group, corner)
+    # Preserve legacy test codes for readers of earlier reviews, but keep
+    # the actual advice consistent between API, MCP and dashboard.
+    if clean and complete and bias in ("front", "rear"):
+        corner["suggestion"] = corner["dynamics"]["priorities"]["first"]
+    return corner
 
 
 def find_corners(frames: list[TelemetryData]) -> list[dict]:
@@ -287,7 +294,7 @@ def compare_runs(a: dict, b: dict, intent: str = "unknown") -> dict:
         cautions.append("duration")
     if delta["exit_kmh"] < -2 and min(delta["front_pp"], delta["rear_pp"], delta["both_pp"]) < -5:
         cautions.append("slower_exit")
-    assessment = assess_pair(x, y, delta, cautions, intent)
+    assessment = assess_pair(x, y, delta, cautions, intent, a["car"]["drivetrain"])
     return {"comparable": True, "delta": delta, "cautions": cautions, "attribution": assessment}
 
 

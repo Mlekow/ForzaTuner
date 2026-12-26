@@ -90,6 +90,9 @@ def _corner_issues(corners: list[dict]) -> list[HandlingIssue]:
                     "corner_count": len(matches),
                     "cornering_frames": sum(c["frames"] for c in clean),
                     "worst_start_ms": worst["start_ms"],
+                    "motion_state": worst["dynamics"]["motion"]["state"],
+                    "hypothesis": worst["dynamics"]["cause"],
+                    "priorities": worst["dynamics"]["priorities"],
                     "phase": worst["phase"],
                     "front_slip_norm": worst["front_slip"],
                     "rear_slip_norm": worst["rear_slip"],
@@ -165,7 +168,7 @@ def _chassis(active: list[TelemetryData]) -> list[HandlingIssue]:
                         "general",
                         f"{wheel.upper()} near full {label} in {ratio:.0%} of samples.",
                         (
-                            "Check kerbs first. If repeated on smooth pavement, test one step more axle ride height."
+                            "Check kerbs and travel near slip onset. Compare a repeat on smooth pavement."
                             if key == "bottom_ratio"
                             else "Check for unloading over crests and on inside wheels."
                         ),

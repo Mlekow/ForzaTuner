@@ -9,20 +9,24 @@ from __future__ import annotations
 from math import dist
 
 from .inputs import BINS
+from .priorities import repeat_setting, repeated_pattern
 
 ADVICE = {
+    "setup_test": "After the driving check, try only the listed adjustment if adjustable. Restore A and compare.",
+    "motion": "No consistent chassis response across unchanged runs. Check the slip windows before changing setup.",
     "missing": "Capture a new reference with a full input profile and known temperatures.",
     "conditions": "Match the route, entry speed, tire temperature and run duration before judging the setup.",
     "inputs": "Inputs differ. Repeat with the same controls before crediting the setup.",
     "driver": "Driving inputs changed. Repeat with this setup and isolate one driving action.",
     "unknown": "Specify what changed between passes. Setup values are not part of the stream.",
+    "hold": "The symptom repeated. No single setting is isolated. Check the driving or road conditions first.",
     "variable": "Keep the setup. Repeat on the same line to check normal variation and slip timing.",
     "front_arb": "If the push matches your experience and the part is adjustable, try only front ARB −1.0.",
     "rear_arb": "If the loose rear matches your experience and the part is adjustable, try only rear ARB −1.0.",
     "revert": "Restore A and repeat the same corner to check baseline drift.",
     "no_signal": "No clear separation from the original setup. Keep A and collect more passes.",
     "drift": "The repeat of A moved too much to isolate B. Repeat the baseline.",
-    "tradeoff": "Check exit speed and slip on the other axle before retaining B.",
+    "tradeoff": "Check wheelspin, suspension travel, exit speed and slip on the other axle before retaining B.",
     "candidate": "B reduced the target slip share versus both A passes. Repeat the sequence and check lap time.",
     "worse": "B increased the target slip share versus both A passes. Recheck with A.",
 }
@@ -61,7 +65,8 @@ def _input_changes(a, b, onsets):
     return sorted(changes, key=lambda c: c["from_pct"])
 
 
-def assess_pair(x, y, delta, cautions, intent):
+def assess_pair(x, y, delta, cautions, intent, drivetrain):
+    adjustment = None
     a, b = x.get("profile"), y.get("profile")
     if any(not p or not p["resolved"] or not p.get("approach") for p in (a, b)) or not all(
         k in delta for k in ("entry_temp_c", "throttle_pct", "brake_pct")
@@ -85,15 +90,15 @@ def assess_pair(x, y, delta, cautions, intent):
         status = "driver" if intent == "driver" else "inputs"
     elif intent == "repeat":
         status = "variable"
-        if (
-            len(events) == 2
-            and x.get("test") == y.get("test") == "baseline"
-            and events[0]["axis"] == events[1]["axis"] in ("front", "rear")
-            and abs(events[0]["distance_pct"] - events[1]["distance_pct"]) <= 10
-            and abs(delta[events[0]["axis"] + "_pp"]) <= 10
-            and abs(delta["exit_kmh"]) <= 2
+        if repeated_pattern(x, y, delta):
+            adjustment = repeat_setting(x, y, drivetrain)
+            status = "hold"
+            if adjustment:
+                status = adjustment["axis"] + "_arb" if adjustment["key"] == "arb" else "setup_test"
+        elif len(events) == 2 and any(
+            (c.get("dynamics") or {}).get("motion", {}).get("state") != "supported" for c in (x, y)
         ):
-            status = events[0]["axis"] + "_arb"
+            status = "motion"
     elif intent == "setup":
         status = "revert"
     elif intent == "driver":
@@ -103,6 +108,7 @@ def assess_pair(x, y, delta, cautions, intent):
     return _decision(
         status,
         intent=intent,
+        adjustment=adjustment,
         matched=not flags and not changed,
         changes=changes,
         flags=flags,
@@ -120,7 +126,13 @@ def check_return(a, b, restored, ab, aa, ba):
             )
     corners = [r["corner"] for r in (a, b, restored)]
     axis = (corners[0].get("event") or {}).get("axis")
-    if axis not in ("front", "rear") or corners[0].get("test") in (None, "repeat", "travel"):
+    original = corners[0].get("dynamics") or {}
+    repeat_motion = corners[2].get("dynamics") or {}
+    if (
+        axis not in ("front", "rear")
+        or not corners[0].get("test")
+        or (corners[0].get("test") == "repeat" and original.get("cause") != "lift")
+    ):
         return _decision("no_signal")
     shares = [round(c["loss_ms"][axis] * 100 / c["duration_ms"], 1) for c in corners]
     baseline, experiment, repeat = shares
@@ -128,15 +140,31 @@ def check_return(a, b, restored, ab, aa, ba):
     change = round(experiment - (baseline + repeat) / 2, 1)
     other = "rear_pp" if axis == "front" else "front_pp"
     returned = corners[2].get("event")
+    # Even a B pass without a sustained lateral event can lose drive traction.
+    first, trial, last = [(c.get("dynamics") or {}).get("power_slip_ms") or {} for c in corners]
+    new_slip = [
+        k
+        for k, ms in trial.items()
+        if ms >= 120 and k in first and k in last and max(first[k], last[k]) < 120
+    ]
     if (
         drift > 10
         or not returned
         or returned["axis"] != axis
         or abs(returned["distance_pct"] - corners[0]["event"]["distance_pct"]) > 10
         or corners[0].get("test") != corners[2].get("test")
+        or original.get("cause") != repeat_motion.get("cause")
         or abs(aa["delta"]["exit_kmh"]) > 2
     ):
         status = "drift"
+    elif (
+        any(
+            (c.get("dynamics") or {}).get("motion", {}).get("state") != "supported"
+            for c in (corners[0], corners[2])
+        )
+        or (corners[1].get("dynamics") or {}).get("motion", {}).get("state") == "conflict"
+    ):
+        status = "motion"
     elif (experiment - baseline) * (experiment - repeat) <= 0 or min(
         abs(experiment - baseline), abs(experiment - repeat)
     ) < max(5, drift):
@@ -144,7 +172,10 @@ def check_return(a, b, restored, ab, aa, ba):
     elif change > 0:
         status = "worse"
     elif (
-        corners[1].get("test") == "travel"
+        new_slip
+        or (corners[1].get("dynamics") or {}).get("cause") in ("compression", "extension", "travel")
+        or corners[1].get("travel_limit_ms", 0) >= 200
+        or corners[1].get("test") == "travel"
         or ab["delta"]["exit_kmh"] < -2
         or ba["delta"]["exit_kmh"] > 2
         or any(ab["delta"][k] >= 5 or ba["delta"][k] <= -5 for k in (other, "both_pp"))
@@ -156,6 +187,7 @@ def check_return(a, b, restored, ab, aa, ba):
         status,
         axis=axis,
         shares_pct=shares,
+        new_power_slip=new_slip,
         baseline_spread_pp=drift,
         change_pp=change,
         exit_kmh=[c["exit_kmh"] for c in corners],

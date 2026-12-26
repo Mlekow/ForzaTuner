@@ -81,7 +81,8 @@ class AttributionTest(unittest.TestCase):
             corner = item["corner"]
             corner["event"]["axis"] = "rear"
             corner["loss_ms"]["rear"], corner["loss_ms"]["front"] = corner["loss_ms"]["front"], 0
-        self.assertEqual(compare_runs(a, b, "repeat")["attribution"]["status"], "rear_arb")
+        # A renamed axle must not reuse the original front response to unlock a rear bar.
+        self.assertEqual(compare_runs(a, b, "repeat")["attribution"]["status"], "variable")
         b["corner"]["event"]["distance_pct"] += 15
         self.assertEqual(compare_runs(a, b, "repeat")["attribution"]["status"], "variable")
 
