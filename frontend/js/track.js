@@ -643,6 +643,12 @@ window.trackUI = (() => {
       save,
     );
     report.append(top);
+    if (r.combo)
+      top.append(
+        button(tr('多参数协同优化', 'Slider combinations'), () =>
+          $('combo-panel').scrollIntoView({ block: 'start' }),
+        ),
+      );
     if (!r.timed)
       report.append(
         node(
@@ -705,6 +711,7 @@ window.trackUI = (() => {
     }
     report.append(body);
     change(r.selected ?? 0);
+    if (r.combo) window.comboUI?.render(report, r);
   }
-  return { reset, open, invalidate, marking };
+  return { reset, open, invalidate, marking, explain, riskNames, button, detail, table, badge };
 })();

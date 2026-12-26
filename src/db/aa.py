@@ -34,6 +34,13 @@ def annotate(recording_id, visit_id, label):
                       SELECT recording FROM guided_sources WHERE source=? AND visit=?)""",
             (recording_id, visit_id),
         )
+        # A factorial batch monitors every bend, including those outside
+        # the original tuning target. A correction requires a fresh review.
+        db.execute(
+            """UPDATE combo_batches SET stale=1 WHERE recording=? OR recording IN
+               (SELECT recording FROM combo_plans WHERE baseline=?)""",
+            (recording_id, recording_id),
+        )
         if label is None:
             db.execute("DELETE FROM aa_labels WHERE recording=? AND visit=?", (recording_id, visit_id))
         else:

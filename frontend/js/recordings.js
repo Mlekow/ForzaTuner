@@ -28,6 +28,7 @@ window.recordingUI = (() => {
   function status(s) {
     state = s;
     window.abaUI?.status(s);
+    window.comboUI?.status(s);
     const status = $('rec-status');
     $('recorder').classList.toggle('recording', s.active);
     toggle.lastElementChild.textContent = s.active
@@ -74,14 +75,18 @@ window.recordingUI = (() => {
   }
   toggle.onclick = () => control();
   async function control(trial = null) {
-    if (busy || !state) return;
+    if (busy || !state) {
+      if (trial) throw new Error('Recorder busy');
+      return;
+    }
+    const combo = trial?.kind === 'factorial';
     if (trial && state.active) throw new Error('Active recording');
     const stopping = state.active;
     ++pollId;
     busy = toggle.disabled = true;
     try {
       const s = trial
-        ? await api(base + '/' + trial.id + '/aba/start', trial.body, 900000)
+        ? await api(base + '/' + trial.id + (combo ? '/combo/start' : '/aba/start'), trial.body, 900000)
         : await api(base, stopping ? { action: 'stop', id: state.id } : { action: 'start' }, 30000);
       status(s);
       if (stopping) {
@@ -93,7 +98,7 @@ window.recordingUI = (() => {
         panel(false);
         if (trial) {
           resetIndex();
-          $('aba-live').scrollIntoView({ block: 'center' });
+          $(combo ? 'combo-live' : 'aba-live').scrollIntoView({ block: 'center' });
         }
       }
     } catch (error) {
@@ -108,6 +113,7 @@ window.recordingUI = (() => {
     ++indexId;
     window.aaUI?.reset();
     window.abaUI?.reset();
+    window.comboUI?.reset();
     window.trackUI?.reset();
     index = null;
     $('rec-controls').hidden = true;
@@ -125,7 +131,11 @@ window.recordingUI = (() => {
         ...all.map(
           (item) =>
             new Option(
-              (item.validation ? 'A/B/A · ' : '') +
+              (item.validation?.kind === 'factorial'
+                ? tr('组合 · ', 'Combo · ')
+                : item.validation
+                  ? 'A/B/A · '
+                  : '') +
                 (item.incomplete ? tr('不完整 · ', 'Incomplete · ') : '') +
                 (item.started_at ? new Date(item.started_at).toLocaleString() : item.id) +
                 ' · ' +
@@ -351,9 +361,11 @@ window.recordingUI = (() => {
       $('rec-controls').hidden = !data.segments.length;
       window.aaUI?.reset();
       window.abaUI?.reset();
+      window.comboUI?.reset();
       window.trackUI?.reset();
+      const validationUI = meta.validation?.kind === 'factorial' ? window.comboUI : window.abaUI;
       if (!data.segments.length) {
-        if (meta.validation) window.abaUI?.open(data, () => {});
+        if (meta.validation) validationUI?.open(data, () => {});
         return;
       }
       const old = $('rec-run').value;
@@ -381,7 +393,7 @@ window.recordingUI = (() => {
           '未找到可自动选择的后续同弯。请手动核对路线、车型和完整性。',
           'No unambiguous later match. Check route, car and coverage.',
         );
-      const analysisUI = meta.validation ? window.abaUI : window.aaUI;
+      const analysisUI = meta.validation ? validationUI : window.aaUI;
       const playVisit = async (v) => {
         if (index !== data) return;
         const ok =
