@@ -224,6 +224,7 @@ window.guidedUI = (() => {
 
   // Do not retain a recommendation or prefilled trial after library/profile edits.
   function invalidate() {
+    window.trackUI?.invalidate();
     window.aaUI?.refreshEffects();
     window.abaUI?.refreshEffects();
   }

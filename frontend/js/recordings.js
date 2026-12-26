@@ -108,6 +108,7 @@ window.recordingUI = (() => {
     ++indexId;
     window.aaUI?.reset();
     window.abaUI?.reset();
+    window.trackUI?.reset();
     index = null;
     $('rec-controls').hidden = true;
     $('rec-open').disabled = !$('rec-files').value;
@@ -350,6 +351,7 @@ window.recordingUI = (() => {
       $('rec-controls').hidden = !data.segments.length;
       window.aaUI?.reset();
       window.abaUI?.reset();
+      window.trackUI?.reset();
       if (!data.segments.length) {
         if (meta.validation) window.abaUI?.open(data, () => {});
         return;
@@ -380,14 +382,16 @@ window.recordingUI = (() => {
           'No unambiguous later match. Check route, car and coverage.',
         );
       const analysisUI = meta.validation ? window.abaUI : window.aaUI;
-      analysisUI?.open(data, async (v) => {
+      const playVisit = async (v) => {
         if (index !== data) return;
         const ok =
           v.index == null
             ? await loadClip(v.segment, Math.max(0, v.offset_ms - 4000), 15000, null, false, v.offset_ms)
             : await viewBend(data.bends[v.index]);
         if (ok) $('rec-player').scrollIntoView({ block: 'center' });
-      });
+      };
+      analysisUI?.open(data, playVisit);
+      if (!meta.validation) window.trackUI?.open(data, playVisit);
       if (!meta.validation && jump && prior === requestId)
         await ($('rec-jump').disabled ? loadClip(0, 0, 15000) : jumpToBend());
     } catch (error) {

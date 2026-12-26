@@ -157,6 +157,7 @@ window.aaUI = (() => {
   }
   async function check(edit) {
     window.abaUI?.prepare(null);
+    if (edit) window.trackUI?.marking(true);
     const seq = ++revision;
     const target = +menu.value;
     const body = { target, confirmed: verified.checked, ...edit };
@@ -195,6 +196,7 @@ window.aaUI = (() => {
         e.message;
     } finally {
       if (seq === revision) {
+        if (edit) window.trackUI?.marking(false);
         $('aa-report').inert = false;
         menu.disabled = $('aa-retry').disabled = verified.disabled = false;
       }
@@ -678,8 +680,16 @@ window.aaUI = (() => {
     ledger(data);
     if (data.ready) window.abaUI?.prepare(data);
   }
+  function reviewTarget(i) {
+    if (!session || menu.disabled || !session.index.aa_targets.eligible.includes(i)) return false;
+    menu.value = i;
+    menu.onchange();
+    root.scrollIntoView({ block: 'start' });
+    menu.focus({ preventScroll: true });
+    return true;
+  }
   function refreshEffects() {
     if (session && verified.checked && !$('aa-retry').disabled) check();
   }
-  return { reset, open, pass, show, shift, refreshEffects };
+  return { reset, open, pass, show, shift, refreshEffects, reviewTarget };
 })();

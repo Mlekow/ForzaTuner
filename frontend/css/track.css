@@ -1,0 +1,227 @@
+#track {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+#track summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-size: 13px;
+}
+#track-panel > summary {
+  font-size: 16px;
+  color: var(--ink);
+}
+#track-panel > summary span {
+  margin-left: 8px;
+}
+#track-controls,
+#track details details,
+#track-report > .aa-head,
+#track-plan,
+.track-overview,
+.track-time {
+  margin-top: 12px;
+}
+#track-controls .rec-picker label {
+  flex: 1 1 240px;
+}
+#track-controls .rec-picker label:first-child {
+  flex: 0 1 180px;
+}
+#track-plan {
+  max-width: 100%;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+#track-state:empty,
+#track-report:empty {
+  display: none;
+}
+#track-state,
+#track .caution {
+  color: var(--accent);
+}
+#track-report > .aa-head {
+  justify-content: space-between;
+}
+#track-report .track-next {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  border-left: 3px solid var(--blue);
+  padding: 8px 14px;
+  background: var(--well);
+}
+.track-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+}
+.track-overview h3 {
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+.track-key {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.track-key strong {
+  flex-shrink: 0;
+}
+#track-map {
+  width: 100%;
+  max-height: 280px;
+  background: var(--bg);
+  border-radius: 7px;
+}
+#track-map polyline,
+#track-map line {
+  fill: none;
+  stroke: var(--dim);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+#track-map line {
+  stroke-width: 1px;
+}
+#track-map circle {
+  fill: currentColor;
+}
+#track-map text {
+  font: 600 13px var(--mono);
+  fill: var(--on);
+  text-anchor: middle;
+}
+#track [data-outcome] {
+  color: var(--sub);
+}
+#track :is([data-outcome='gain'], [data-outcome='faster']) {
+  color: var(--green);
+}
+#track :is([data-outcome='risk'], [data-outcome='slower']) {
+  color: var(--red);
+}
+#track [data-outcome='observed_gain'] {
+  color: var(--purple);
+}
+#track [data-outcome='observed'] {
+  color: var(--blue);
+}
+#track :is([data-outcome='neutral'], [data-outcome='unclear'], [data-outcome='mixed']) {
+  color: var(--accent);
+}
+.track-time {
+  font-size: 15px;
+}
+#track table {
+  width: 100%;
+  font-size: 13px;
+  border-spacing: 0;
+}
+#track th,
+#track td {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--edge);
+  white-space: nowrap;
+}
+#track th {
+  color: var(--sub);
+  background: var(--well);
+}
+#track :is(#track-matrix, #track-table) tr > :first-child {
+  position: sticky;
+  left: 0;
+  background: var(--panel);
+}
+#track-table td:nth-child(3) {
+  width: 100%;
+  min-width: 220px;
+  white-space: normal;
+}
+#track-table td:last-child {
+  min-width: 130px;
+}
+#track-table td .aa-head {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+#track-table td details:first-child {
+  margin-top: 0;
+}
+#track-matrix button {
+  white-space: normal;
+  max-width: min(270px, 36vw);
+  min-height: 29px;
+  height: auto;
+  padding: 4px 8px;
+}
+#track-matrix button[aria-pressed='true'] {
+  color: var(--blue);
+  border-color: currentColor;
+}
+.track-measure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+  margin-top: 6px;
+}
+.track-measure > span:first-child {
+  min-width: 140px;
+}
+.track-grid {
+  max-height: 365px;
+}
+#track-matrix th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+#track-matrix th:first-child {
+  z-index: 2;
+}
+@media (max-width: 760px) {
+  .track-overview {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+  }
+  #track th,
+  #track td {
+    padding: 6px;
+  }
+  #track-table td .aa-head {
+    flex-wrap: wrap;
+  }
+
+  #track-table,
+  #track-table tbody {
+    display: block;
+  }
+  #track-table thead {
+    display: none;
+  }
+  #track-table tr {
+    display: grid;
+    grid-template-columns: min-content minmax(0, 1fr);
+    border-top: 1px solid var(--edge);
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  #track-table td {
+    border: 0;
+  }
+  #track-table td:nth-child(3),
+  #track-table td:last-child {
+    grid-column: 1/-1;
+    min-width: 0;
+  }
+}
