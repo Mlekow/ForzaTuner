@@ -76,5 +76,25 @@ function inputChart(a, b, labelA = 'A', labelB = 'B') {
   axis.style.position = 'relative';
   axis.append(node('span', tr('入弯 0%', 'Entry 0%')), middle, node('span', tr('100% 出弯', '100% Exit')));
   chart.append(axis);
+  if ([a, b].every((p) => p.gear?.length === count && p.gear.every(Number.isInteger))) {
+    const sampled = node('div', null, 'gear-samples');
+    sampled.append(node('b', tr('挡位 · 20 段中点抽样', 'Gear · 20 midpoint samples')));
+    for (const [label, values] of [
+      [labelA, a.gear],
+      [labelB, b.gear],
+    ]) {
+      const transitions = values.filter((g, i) => i === 0 || g !== values[i - 1]);
+      sampled.append(node('div', label + '　' + transitions.map((g) => gearText(g, true)).join(' → ')));
+    }
+    if (a.gear.includes(11) || b.gear.includes(11))
+      sampled.append(
+        node(
+          'span',
+          tr('码 11 可能表示换挡过渡，含义待确认。', 'Code 11 may indicate a shift. Meaning unconfirmed.'),
+          'caution',
+        ),
+      );
+    chart.append(sampled);
+  }
   return chart;
 }

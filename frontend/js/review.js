@@ -22,30 +22,31 @@ const tests = {
   partial: '弯道记录不完整。把弯前和弯后的直线一起录入，再判断是否需要改车。',
 };
 const problems = {
+  recovered: tr('缺少原始驾驶凭据', 'Recovered recording without original identity'),
   source: tr('数据来源不同', 'different sources'),
   car: tr('车型、级别、PI 或驱动不同', 'different car, PI, class or drivetrain'),
   overlap: tr('时间重叠，请另跑一趟', 'overlapping run'),
   partial: tr('弯道截取不完整', 'incomplete bend'),
   disturbed: tr('有干扰信号', 'disturbed segment'),
   path: tr('方向或路线不匹配', 'direction or route mismatch'),
-  order: tr('同一段驾驶内请按 A、B、复跑的先后选择', 'Use chronological passes within a drive'),
+  order: tr('请按 A、B、复跑的先后选择', 'Use chronological passes'),
   speed: tr('入弯速度相差超过 10%', 'entry speed differs by over 10%'),
 };
 const cornerLabel = (c, i) =>
   String(i + 1).padStart(2, '0') + '  ' + (c.direction === 'left' ? tr('左弯', 'Left') : tr('右弯', 'Right'));
 async function loadReview(sample) {
+  recordingUI.pause();
   const seq = ++requestId;
   try {
     const data = await api(
       '/api/tune/review?' + (sample ? 'sample=' + sample : 'seconds=' + $('seconds').value),
+      null,
+      30000,
     );
     if (seq !== requestId) return;
-    // All demos have the same bends. Preserve the selected bend when
-    // switching variants, but do not assume live window indices are stable.
-    selectedCorner =
+    const demoIndex =
       sample && report?.source === 'sample' && data.corners[selectedCorner] ? selectedCorner : 0;
-    report = data;
-    viewMode('review');
+    await recordingUI.present(data, seq, sample ? demoIndex : null);
   } catch (e) {
     if (seq === requestId) fail(e);
   }
@@ -56,7 +57,7 @@ $('sample-a').onclick = $('try').onclick = () => loadReview('a');
 for (const id of ['b', 'c', 'a2']) $('sample-' + id).onclick = () => loadReview(id);
 $('export').onclick = () => {
   const link = node('a');
-  link.download = 'forzatuner-' + report.source + '-' + report.run_id + '.json';
+  link.download = 'forzatuner-' + report.source + '-' + report.run_id + '-' + report.start_ms + '.json';
   link.href = URL.createObjectURL(new Blob([JSON.stringify(report)], { type: 'application/json' }));
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
@@ -126,9 +127,15 @@ function renderReport() {
   }
   $('observations').hidden = !checks.childElementCount;
   selectCorner(selectedCorner);
+  if (selectedCorner > 0) {
+    const list = $('bends'),
+      btn = list.children[selectedCorner];
+    list.scrollTop += btn.getBoundingClientRect().top - list.getBoundingClientRect().top - 4;
+  }
 }
 function selectCorner(i) {
   selectedCorner = i;
+  recordingUI.showSpatial(i);
   const c = currentBend(),
     finding = $('finding');
   [...$('bends').children].forEach((b, j) => {

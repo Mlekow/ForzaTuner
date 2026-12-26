@@ -9,17 +9,20 @@
     <link rel="stylesheet" href="/static/css/motion.css?v=7" />
     <link rel="stylesheet" href="/static/css/learning.css?v=8" />
     <link rel="stylesheet" href="/static/css/effects.css?v=9" />
+    <link rel="stylesheet" href="/static/css/recordings.css?v=10" />
+    <link rel="stylesheet" href="/static/css/conditions.css?v=10" />
     <script defer src="/static/js/i18n.js?v=7"></script>
     <script defer src="/static/js/websocket.js?v=7"></script>
-    <script defer src="/static/js/charts.js?v=7"></script>
-    <script defer src="/static/js/dashboard.js?v=8"></script>
-    <script defer src="/static/js/input-chart.js?v=7"></script>
-    <script defer src="/static/js/motion.js?v=7"></script>
+    <script defer src="/static/js/charts.js?v=10"></script>
+    <script defer src="/static/js/dashboard.js?v=10"></script>
+    <script defer src="/static/js/input-chart.js?v=10"></script>
+    <script defer src="/static/js/motion.js?v=10"></script>
     <script defer src="/static/js/learning.js?v=8"></script>
-    <script defer src="/static/js/review.js?v=8"></script>
+    <script defer src="/static/js/review.js?v=10"></script>
     <script defer src="/static/js/effects.js?v=9"></script>
-    <script defer src="/static/js/experiment.js?v=9"></script>
+    <script defer src="/static/js/experiment.js?v=10"></script>
     <script defer src="/static/js/calculator.js?v=9"></script>
+    <script defer src="/static/js/recordings.js?v=10"></script>
   </head>
   <body>
     <header>
@@ -70,6 +73,8 @@
                 <option value="15" selected>15 s</option>
                 <option value="30">30 s</option>
                 <option value="60">60 s</option>
+                <option value="180">180 s</option>
+                <option value="300">300 s</option>
               </select>
               <button class="primary" id="capture">
                 <svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2" /></svg
@@ -78,6 +83,74 @@
             </div>
           </div>
         </div>
+        <section id="recorder" aria-label="Local recording">
+          <div class="rec-head">
+            <button id="rec-toggle" disabled><i></i><span data-en="Start recording">开始录制</span></button>
+            <strong id="rec-clock">00:00</strong>
+            <span id="rec-status" class="fine" data-en="Local raw UDP · 73 MB/h at 60 Hz"
+              >原始 UDP 仅存本机 · 60 Hz 约 73 MB/小时</span
+            >
+            <button
+              id="rec-library"
+              class="small"
+              aria-expanded="false"
+              aria-controls="rec-panel"
+              data-en="Recordings & playback"
+            >
+              录像与回放
+            </button>
+          </div>
+          <div id="rec-panel" hidden>
+            <div class="rec-picker">
+              <label
+                ><span data-en="Local recording">本机录像</span
+                ><select id="rec-files"></select
+              ></label>
+              <button id="rec-refresh" class="small" data-en="Refresh">刷新</button>
+              <button id="rec-open" class="primary" disabled data-en="Open recording">打开录像</button>
+            </div>
+            <p id="rec-hint" role="status" class="fine"></p>
+            <div id="rec-controls" hidden>
+              <div class="rec-picker rec-window">
+                <label
+                  ><span data-en="Driving segment">连续驾驶段</span
+                  ><select id="rec-run"></select
+                ></label>
+                <label
+                  ><span data-en="Start (s)">起点（秒）</span
+                  ><input type="number" id="rec-offset" min="0" value="0" step="0.001"
+                /></label>
+                <label
+                  ><span data-en="Window">窗口</span
+                  ><select id="rec-width">
+                    <option value="15">15 s</option>
+                    <option value="30">30 s</option>
+                    <option value="60">60 s</option>
+                  </select></label
+                >
+                <button id="rec-go" data-en="View window">查看窗口</button>
+              </div>
+              <div class="rec-picker rec-visits">
+                <label
+                  ><span id="rec-count" data-en="All bends">全部弯段</span
+                  ><select id="rec-bends"></select
+                ></label>
+                <label class="rec-filter"
+                  ><input type="checkbox" id="rec-only" /><span data-en="Matches only">只看同弯</span></label
+                >
+                <button id="rec-jump" data-en="Go to bend">定位弯段</button>
+              </div>
+              <p id="rec-note" class="fine"></p>
+            </div>
+            <p
+              class="fine"
+              data-en="Files stay in data/recordings/ on this PC. The recorder runs while the local service is open. Stop before playback. Replay never trains the live baseline."
+            >
+              文件保存在本机
+              data/recordings/。录制期间保持本地服务运行。停止录制后可回放，回放不会写入车型基准。
+            </p>
+          </div>
+        </section>
         <details id="learning">
           <summary>
             <strong data-en="Car baseline">车型基准</strong>
@@ -151,6 +224,22 @@
                 <span id="clock">—</span><button class="small" id="follow" data-en="Resume">跟随</button>
               </div>
             </div>
+            <div id="rec-player" hidden>
+              <div class="rec-transport">
+                <button id="rec-play" class="small" data-en="Play">播放</button>
+                <button id="rec-prev" class="small" data-en="−1 frame">上一帧</button>
+                <button id="rec-next" class="small" data-en="+1 frame">下一帧</button>
+                <select id="rec-speed" aria-label="Playback speed">
+                  <option value="0.25">0.25×</option>
+                  <option value="0.5">0.5×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="2">2×</option>
+                  <option value="4">4×</option>
+                </select>
+                <span id="rec-position" class="fine"></span>
+              </div>
+              <div id="rec-readout" class="fine"></div>
+            </div>
             <div id="plots"></div>
             <div class="timeline">
               <span id="start">−15 s</span
@@ -167,6 +256,7 @@
             </div>
             <div id="coverage" class="fine"></div>
             <div id="bends"></div>
+            <div id="spatial" hidden></div>
             <div id="finding"></div>
             <div id="ab" hidden>
               <div class="pinrow">

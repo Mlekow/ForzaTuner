@@ -2,7 +2,8 @@
 
 uv run --frozen python -m scripts.check_capture capture.bin --json
 
-Supply 324-byte UDP payloads (plain, uint32 length-prefixed or FHS1) or FH6 Logger CSV.
+Supply a ForzaTuner .fh6raw file, 324-byte UDP payloads (plain, uint32 length-prefixed
+or FHS1), or FH6 Logger CSV.
 Use one setup per vehicle per file. The replay never reads or trains the live garage.
 """
 
@@ -17,6 +18,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from src.telemetry.packet import PACKET_FORMAT, PACKET_SIZE, parse_packet
+from src.telemetry.recording import MAGIC, inspect_file, iter_file
 from src.telemetry.store import TelemetryStore
 from src.tuning.inputs import speed_mismatch
 from src.tuning.learning import (
@@ -133,6 +135,8 @@ def _framing(path):
         return "logger_csv"
     with path.open("rb") as source:
         head = source.read(4)
+    if head == MAGIC:
+        return "fh6raw"
     if head == b"FHS1":
         return "fhs1"
     if head == struct.pack("<I", PACKET_SIZE):
@@ -164,17 +168,28 @@ def check_capture(path: Path) -> dict:
     """Score a bend against prior accepted bends of this vehicle, then learn."""
     kind = _framing(path)
     logger = kind == "logger_csv"
-    packets = _csv_packets(path) if logger else _binary_packets(path, kind)
-    store, collector = TelemetryStore(), BendCollector()
+    warnings = [CSV_WARNING] if logger else []
+    if kind == "fh6raw":
+        meta = inspect_file(path)
+        if meta["incomplete"]:
+            warnings.append(meta["error"] or f"{meta['dropped']} datagrams dropped while recording")
+        packets = iter_file(path)
+    else:
+        source = _csv_packets(path) if logger else _binary_packets(path, kind)
+        packets = ((None, packet) for packet in source)
+    store, collector = TelemetryStore(history_seconds=1), BendCollector()
     history = defaultdict(list)
     vehicles = {}
-    total = idle = skipped = 0
+    total = idle = skipped = invalid = 0
     previous = None
-    for total, packet in enumerate(packets, 1):
+    for total, (elapsed, packet) in enumerate(packets, 1):
         frame = parse_packet(packet)
         if frame is None:
+            if kind == "fh6raw":
+                invalid += 1
+                continue
             raise ValueError(f"Invalid FH6 frame {total}")
-        run_id = store.update(frame)
+        run_id = store.update(frame, now=elapsed / 1e9 if elapsed is not None else None)
         if not frame.is_race_on:
             idle += 1
             continue
@@ -219,12 +234,15 @@ def check_capture(path: Path) -> dict:
                 prior.append((start, corner.get("end_ms"), points))
                 del prior[:-MAX_BENDS]
                 car["accepted"] += 1
-    if not total:
+    if invalid:
+        warnings.append(f"Skipped {invalid} invalid UDP datagrams")
+    if total == invalid:
         raise ValueError("No FH6 frames in capture")
     return {
         "source": kind,
-        "warnings": [CSV_WARNING] if logger else [],
+        "warnings": warnings,
         "records": total,
+        "invalid": invalid,
         "idle": idle,
         "skipped_active": skipped,
         "vehicles": list(vehicles.values()),

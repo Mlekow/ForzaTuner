@@ -1,0 +1,51 @@
+/* Keep the HUD stable when the stream contains a non-driving gear code. */
+.cell.gear-code strong {
+  display: inline-block;
+  font-family: var(--ui);
+  font-size: clamp(14px, 1.65vw, 21px);
+  letter-spacing: 0;
+  line-height: calc(clamp(26px, 2.6vw, 40px) * 1.35);
+  color: var(--accent);
+}
+@media (max-width: 490px) {
+  .cell.gear-code strong {
+    line-height: calc(23px * 1.35);
+  }
+  .cell.gear-code > span {
+    font-size: 10px;
+    line-height: 18px;
+  }
+}
+.gear-samples,
+.condition-row,
+.condition-list {
+  border-top: 1px solid var(--edge);
+  margin-top: 9px;
+  padding-top: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.gear-samples b,
+.condition-list summary {
+  color: var(--ink);
+}
+.condition-list summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.condition-row > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+  color: var(--ink);
+}
+.condition-row > small {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+}
+.condition-row .caution {
+  color: var(--accent);
+}

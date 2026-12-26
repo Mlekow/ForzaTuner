@@ -12,13 +12,13 @@ function notify(text) {
     $('notice').hidden = true;
   }, 4000);
 }
-async function api(url, body) {
+async function api(url, body, timeout = 8000) {
   const res = await fetch(url, {
     ...(body
       ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
       : {}),
     cache: 'no-store',
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return res.json();
@@ -39,6 +39,7 @@ const currentBend = () => report?.corners[selectedCorner];
 const activeTrace = () => (view === 'review' ? report?.trace || [] : held?.frames || stream);
 const liveCar = () => (inGame ? stream.at(-1)?.car : null);
 function viewMode(next) {
+  window.recordingUI?.pause();
   view = next;
   held = null;
   requestId++;
@@ -64,6 +65,15 @@ function viewMode(next) {
   else render();
 }
 
+// Keep the raw byte for inspection. FH6 does not document code 11 as neutral.
+function gearText(value, showRaw = false) {
+  if (value == null) return '—';
+  if (value === 0) return 'R';
+  if (value >= 1 && value <= 10) return String(value);
+  const text = value === 11 ? tr('换挡?', 'Shift?') : tr('未知', 'Unknown');
+  return showRaw ? text + ' (' + value + ')' : text;
+}
+
 const instruments = [
   [tr('车速', 'Speed'), 'km/h', 'blue', (f) => f.motion.speed_kmh, 360, 0],
   [tr('挡位', 'Gear'), '', 'ink', (f) => f.input.gear, 10, 0],
@@ -78,11 +88,31 @@ const instruments = [
     fill = node('i');
   cell.style.color = 'var(--' + color + ')';
   bar.append(fill);
-  cell.append(node('span', label), val, node('small', unit, 'unit'), bar);
+  const gear = label === tr('挡位', 'Gear');
+  const caption = node('span', label);
+  cell.append(caption, val, node('small', unit, 'unit'), bar);
   $('hud').append(cell);
   return (f) => {
     const v = f ? get(f) : null;
-    val.textContent = label === tr('挡位', 'Gear') && v === 0 ? 'R' : fmt(v, decimals);
+    val.textContent = gear ? gearText(v) : fmt(v, decimals);
+    if (gear) {
+      const special = v > 10;
+      cell.classList.toggle('gear-code', special);
+      caption.textContent = special ? label + ' · ' + tr('码 ', 'raw ') + v : label;
+      cell.title =
+        v === 11
+          ? tr(
+              '原始码 11 可能表示换挡过渡，含义待确认。',
+              'Raw code 11 may indicate a shift. Meaning unconfirmed.',
+            )
+          : v == null
+            ? ''
+            : tr('挡位原始码 ', 'Raw gear code ') + v;
+      if (special) {
+        fill.style.width = '0%';
+        return;
+      }
+    }
     fill.style.width = percentage(
       Math.abs(v),
       unit === 'rpm' && f?.engine.max_rpm > 0 ? f.engine.max_rpm : max,
@@ -129,7 +159,8 @@ const forces = [
   };
 });
 
-function scrubTo(i) {
+function scrubTo(i, playing = false) {
+  if (!playing) window.recordingUI?.pause();
   const frames = activeTrace();
   if (!frames.length) return;
   held = {
@@ -140,6 +171,7 @@ function scrubTo(i) {
 }
 $('scrub').oninput = (e) => scrubTo(+e.target.value);
 $('follow').onclick = () => {
+  window.recordingUI?.pause();
   held = null;
   render();
 };
@@ -162,6 +194,10 @@ function render() {
         : held
           ? tr('暂停读数', 'HELD')
           : 'FH6  /  DATA OUT';
+  if (frozen && report.replay)
+    $('source').textContent =
+      tr('本机录像回放', 'LOCAL REPLAY') + '  /  ' + report.replay.recording_id.slice(0, 8);
+  window.recordingUI?.readout(f, index);
   $('car').textContent = car?.name || tr('等待驾驶数据', 'Waiting for a drive');
   $('class-pi').textContent = car ? car.class + ' ' + car.pi : '';
   $('drive-type').textContent = car?.drivetrain ?? '';

@@ -59,7 +59,8 @@ def _fetch_api(endpoint: str, default: dict) -> dict:
     url = f"http://127.0.0.1:8000{endpoint}"
     try:
         req = urllib.request.Request(url)
-        with urllib.request.urlopen(req, timeout=3.0) as response:
+        timeout = 30.0 if endpoint.startswith(("/api/tune/analyze?", "/api/tune/diagnose?")) else 3.0
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except (OSError, ValueError) as e:
         default["error_detail"] = str(e)
@@ -143,8 +144,8 @@ def calculate_baseline_tune(
 
 
 def _window(endpoint: str, seconds: float) -> dict:
-    if not math.isfinite(seconds) or not 1 <= seconds <= 60:
-        return {"error": "Request a window of 1–60 seconds.", "overall_score": None}
+    if not math.isfinite(seconds) or not 1 <= seconds <= 300:
+        return {"error": "Request a window of 1–300 seconds.", "overall_score": None}
     return _fetch_api(
         f"/api/tune/{endpoint}?seconds={seconds}",
         {

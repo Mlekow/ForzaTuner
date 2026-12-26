@@ -52,7 +52,7 @@ def motion_average(group, start, side):
             or abs(a.pitch) > 0.30
             or abs(a.velocity_x) > 0.27 * u
             or abs(a.steer) > 127
-            or a.gear == 0
+            or a.gear_state != "forward"
         ):
             return None, "motion", None
         if r and direction and r * direction < 0:
@@ -197,7 +197,11 @@ def wheel_evidence(group, corner):
         record("long_slip", max(inside, outside, max_other) > 1, dt)
         record("other_slip", max_other > 1, dt)
         record("wheel_speed", min(wi, wo) > 1, dt)
-        record("shift", f.gear != corner["event"]["gear"] or f.clutch > 25, dt)
+        record(
+            "shift",
+            f.gear_state != "forward" or f.gear != corner["event"]["gear"] or f.clutch > 25,
+            dt,
+        )
         for wheel, travel in f.suspension_travel.to_dict().items():
             record(wheel + "_compressed", travel > 0.96, dt)
             record(wheel + "_extended", travel < 0.04, dt)

@@ -147,6 +147,15 @@ class TelemetryData:
     smashable_mass: float = 0.0
 
     @property
+    def gear_state(self) -> str:
+        """Keep the original U8. The protocol does not document an enum for code 11."""
+        if self.gear == 11:
+            return "possible_shift"
+        if self.gear == 0:
+            return "reverse"
+        return "forward" if 1 <= self.gear <= 10 else "unknown"
+
+    @property
     def speed_kmh(self) -> float:
         return self.speed_ms * 3.6
 
@@ -244,6 +253,7 @@ class TelemetryData:
                 "clutch": self.clutch,
                 "hand_brake": self.hand_brake,
                 "gear": self.gear,
+                "gear_state": self.gear_state,
                 "steer": self.steer,
             },
         }

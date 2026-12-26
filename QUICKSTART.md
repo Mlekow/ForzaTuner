@@ -22,6 +22,8 @@
 
 正式试验前点击「暂停学习」，还原原始设置后再恢复。暂停期间仍保存对照摘要。清空基准只影响选中车辆的当前配置，已有对照日志和浏览器固定记录单独保留。旧记录失去基准时请重新跑，避免混用。详见[原理、公开录像验证与离线回放](LEARNING.md)。
 
+多趟驾驶可点「开始录制」。停止后打开本机录像，选择弯段并固定 A，在整份录像中按位置查找后续同弯。逐帧回放、质量提示、文件位置与故障恢复见[录制与复测指南](RECORDING.md)。
+
 ## 2　先验证工具，再判断调校
 
 ### 无需游戏的样例
@@ -72,13 +74,13 @@
 
 ## 4　数据与规则边界
 
-- 以游戏时间戳分段。最近 60 秒最多保留 14,400 帧，超过 240 Hz 时实际时间可能更短。重复时间戳和轻微乱序会被跳过。换车、PI 或驱动变化、明显回退、长间断或暂停后恢复会重新分段。3 秒没有新帧时停止显示实时数据，直到恢复或服务重启前可以复盘上一段。
+- 以游戏时间戳分段。最近 300 秒最多保留 72,001 帧，超过 240 Hz 时实际时间可能更短。重复时间戳和轻微乱序会被跳过。换车、PI 或驱动变化、明显回退、长间断或暂停后恢复会重新分段。3 秒没有新帧时停止显示实时数据，直到恢复或服务重启前可以复盘上一段。
 - 至少需要 12 个移动样本和 1 秒有效驾驶。移动门槛为 18 km/h。车速与三轴速度模长的偏差超过 1 m/s 且大于 5% 时计一次不一致。至少 12 个移动样本中有 20% 或以上不一致会暂停诊断。这是解析自检，不能验证所有字段。
 - 同向横向加速度绝对值至少 0.30 g、至少 8 帧、持续至少 0.60 秒为一个候选弯道。方向改变或时间间隔超过 200 ms 时分段。弯道编号只在本次窗口内有效。制动超过 20% 优先判为带刹，随后区分给油和轻油。踏板状态不代表几何弯心。
 - 侧滑是归一化指标。每轴取两侧绝对值的平均值。两轴均超过 1 时单独统计。单轴超过 1 且高于另一轴的 1.3 倍时记为该轴主导。用相邻样本的时间差累计，至少 200 ms 且占弯道时间 20% 才提示倾向。规则没有消除驾驶风格、路面与轮胎差异，不能识别所有转向问题。
 - A/B 需要同来源、车型编号、级别、PI、驱动和方向。两段不能重叠，须完整且没有识别到的干扰。入弯速度差不超过较快一趟的 10%。起中终点的三维距离分别不超过 20 m，每段首尾至少相距 5 m。FH6 不发送赛道 ID，邻近路线仍可能误配。高侧滑占比差值以百分点表示，所有差值均为 B 减 A。
 - 油门或制动均值相差至少 10 个百分点、初始平均胎温差至少 10°C 或弯道时长相差超过 20% 时标注干扰。单轮平均温度达到 120°C 时只提示复核。每轮仅有一个温度，不能据此推断胎面内外温差或直接判断外倾角。
-- JSON 导出包含本次分析以及最多 361 帧抽样曲线，分析使用窗口全部原始帧。它不包含完整原始 UDP 流。曲线保留检测到的持续侧滑起点。另在 `motion_windows` 保留完整、干净弯段的事件前后各 200 ms 逐帧字段及边界采样，供复核瞬时轮滑。固定的基准保存在当前浏览器。主动保存的调校和对照进入本地 `data/tunes.db` 的 `tunes` 与 `trials` 表。已核对的参数试验另有 `trial_effects` 索引。旧方案仍可查看，自动收集的弯道摘要单独保存在同一数据库的 `response_bends` 表，按车和配置保留最近 240 个参考弯和 240 个仅供对照的弯。历史数据不会自动上传。MCP 客户端会接收其调用的工具结果。
+- 即时复盘 JSON 包含本次分析以及抽样曲线（60 秒内最多 361 帧，更长窗口约 6 Hz，最多 1,801 帧），分析使用窗口全部原始帧。它不包含完整原始 UDP 流。曲线保留检测到的持续侧滑起点。另在 `motion_windows` 保留完整、干净弯段的事件前后各 200 ms 逐帧字段及边界采样，供复核瞬时轮滑。固定的基准保存在当前浏览器。主动保存的调校和对照进入本地 `data/tunes.db` 的 `tunes` 与 `trials` 表。已核对的参数试验另有 `trial_effects` 索引。旧方案仍可查看，自动收集的弯道摘要单独保存在同一数据库的 `response_bends` 表，按车和配置保留最近 240 个参考弯和 240 个仅供对照的弯。历史数据不会自动上传。MCP 客户端会接收其调用的工具结果。
 
 ### 归因检查如何工作
 
@@ -117,7 +119,7 @@ The dashboard owns UDP. The separate stdio service reads live data and reviews o
 | --- | --- |
 | `get_live_telemetry` | Current frame or explicit idle/unavailable state |
 | `get_suspension_status` | Four-wheel compression and extension |
-| `analyze_handling`, `get_handling_diagnosis` | Window of 1–60 seconds, per-bend evidence and controlled tests |
+| `analyze_handling`, `get_handling_diagnosis` | Window of 1–300 seconds, per-bend evidence and controlled tests |
 | `calculate_baseline_tune` | Weight in lb, front ratio as a fraction, horsepower, drive and mode |
 | `save_tune_to_history`, `get_tune_history`, `get_tune_detail` | Local presets |
 | `get_tuning_trials` | Recent paired runs, driver notes and cautions, optionally by car ordinal |

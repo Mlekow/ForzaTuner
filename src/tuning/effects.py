@@ -242,7 +242,11 @@ def comparable_reference(reference, past):
     if x["direction"] != y["direction"] or x["bias"] != y["bias"]:
         return False
     # Historical comparison has no driver-order meaning. Check time ordering separately.
-    pair = compare_runs({**past, "run_id": "reference"}, {**reference, "run_id": "query"}, "setup")
+    pair = compare_runs(
+        {**past, "run_id": "reference", "recorded_us": None},
+        {**reference, "run_id": "query", "recorded_us": None},
+        "setup",
+    )
     return bool(
         pair["comparable"] and pair["attribution"]["matched"] and repeated_pattern(x, y, pair["delta"])
     )

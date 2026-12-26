@@ -1,0 +1,201 @@
+#recorder {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  margin-bottom: 14px;
+  background: var(--panel);
+}
+.rec-head,
+.rec-transport,
+.rec-picker,
+.rec-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.rec-head {
+  padding: 10px 14px;
+}
+#rec-library {
+  margin-left: auto;
+  color: var(--blue);
+}
+#rec-clock,
+#rec-position,
+#rec-readout {
+  font: 12px/1.6 var(--mono);
+}
+#rec-toggle {
+  padding: 0 12px;
+  height: 32px;
+}
+#rec-toggle i {
+  background: var(--red);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+#recorder.recording #rec-toggle i {
+  border-radius: 1px;
+}
+#recorder.recording #rec-toggle {
+  border-color: var(--red);
+  color: var(--red);
+}
+#rec-status.warn,
+#rec-hint.warn {
+  color: var(--red);
+}
+#rec-panel {
+  padding: 14px;
+  border-top: 1px solid var(--edge);
+}
+#rec-panel p {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.rec-picker {
+  align-items: flex-end;
+}
+.rec-picker label {
+  display: grid;
+  gap: 4px;
+  color: var(--sub);
+  font-size: 12px;
+  min-width: 0;
+}
+.rec-picker label:first-child {
+  flex: 1 1 280px;
+}
+.rec-picker select,
+.rec-picker input {
+  width: 100%;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.rec-picker button.small {
+  height: 38px;
+}
+.rec-picker #rec-offset {
+  width: 110px;
+}
+.rec-picker .rec-filter {
+  display: flex;
+  min-height: 38px;
+  gap: 6px;
+  cursor: pointer;
+}
+.rec-filter input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--blue);
+}
+#rec-controls {
+  border-block: 1px solid var(--edge);
+  margin-top: 12px;
+  padding: 8px 0 12px;
+}
+.rec-visits {
+  margin-top: 10px;
+}
+#rec-player,
+#spatial {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  margin: 8px 0 10px;
+}
+#rec-speed {
+  height: 29px;
+  font-size: 12px;
+  padding: 0 8px;
+}
+#rec-play {
+  min-width: 64px;
+  background: var(--blue);
+  color: var(--on);
+}
+#rec-readout {
+  margin-top: 6px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+#spatial {
+  font-size: 12px;
+  color: var(--sub);
+}
+#spatial b {
+  color: var(--green);
+}
+#spatial button {
+  margin: 4px 6px 0 0;
+}
+#bends button.visit:not(.selected) {
+  border-color: var(--green);
+  color: var(--green);
+}
+#bends {
+  max-height: 140px;
+  overflow: auto;
+}
+.landmarks {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+.landmarks div {
+  min-width: 0;
+  font: 11px/1.6 var(--mono);
+  color: var(--ink);
+}
+.landmarks i {
+  display: block;
+  background: var(--green);
+  height: 3px;
+  margin: 4px 0;
+}
+.landmarks span {
+  display: block;
+  color: var(--sub);
+}
+@media (max-width: 600px) {
+  #rec-status {
+    flex-basis: 100%;
+    order: 4;
+  }
+  .rec-head,
+  .rec-picker,
+  .rec-transport {
+    gap: 6px;
+  }
+  .rec-head,
+  #rec-panel {
+    padding: 10px;
+  }
+  .rec-picker label:first-child {
+    flex-basis: 100%;
+  }
+  #rec-toggle,
+  #rec-library,
+  #rec-go {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  #rec-clock {
+    font-size: 11px;
+  }
+  #rec-player {
+    padding: 8px;
+  }
+  .rec-window label:nth-child(2),
+  .rec-window label:nth-child(3) {
+    flex: 1;
+  }
+  .rec-picker #rec-offset {
+    width: 100%;
+    padding-inline: 6px;
+  }
+}

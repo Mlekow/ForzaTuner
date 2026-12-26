@@ -133,9 +133,8 @@ function renderDynamics(c) {
           '% · ' +
           action +
           ' · ' +
-          tr('第 ', 'Gear ') +
-          c.event.gear +
-          tr(' 挡', ''),
+          tr('挡位 ', 'Gear ') +
+          gearText(c.event.gear, true),
         'tag',
       ),
     );

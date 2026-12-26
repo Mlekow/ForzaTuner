@@ -165,6 +165,17 @@ class MeasuredTrialsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, status, response.text[:600])
         return response.json()
 
+    async def test_replay_clock_does_not_hide_newer_costs_in_current_estimate(self):
+        for i in range(4):
+            trial = self.trial("a", swap=True) if i == 3 else self.trial()
+            for j, key in enumerate(("a", "b", "restored")):
+                trial[key]["recorded_us"] = 1000 + i * 100 + j
+            await self.post(trial)
+        for trial_id in range(1, 5):
+            current = (await self.client.get(f"/api/trials/{trial_id}/effects")).json()
+            self.assertEqual(current["effects"]["groups"][0]["n"], 4)
+            self.assertEqual(current["effects"]["status"], "hold")
+
     async def test_prior_prediction_and_real_cost_veto(self):
         saved = []
         for i in range(3):

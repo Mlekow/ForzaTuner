@@ -91,7 +91,7 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["corners"][0]["loss_ms"]["front"], 1750)
 
     async def test_input_validation(self):
-        for seconds in ("-1", "nan", "inf", "61"):
+        for seconds in ("-1", "nan", "inf", "301"):
             r = await self.client.get("/api/tune/review?seconds=" + seconds)
             self.assertEqual(r.status_code, 422)
         pair = {"a": run("a"), "b": run("b")}

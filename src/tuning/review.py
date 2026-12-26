@@ -167,7 +167,7 @@ def _motion_windows(frames, corners):
     return windows
 
 
-def review(window: Window, *, structured=False, trace=False, sample=None) -> dict:
+def review(window: Window, *, structured=False, trace=False, sample=None, full_trace=False) -> dict:
     frames = window.frames
     check = quality(frames)
     if check["suspect"]:
@@ -193,7 +193,16 @@ def review(window: Window, *, structured=False, trace=False, sample=None) -> dic
         # even on a thinned trace. The remaining samples cover the full window.
         markers = {c["start_ms"] + c["event"]["offset_ms"] for c in report.corners if c.get("event")}
         indices = {i for i, f in enumerate(frames) if f.timestamp_ms in markers}
-        count = len(frames) if len(frames) <= 361 else 361 - len(indices)
+        span_ms = frames[-1].timestamp_ms - frames[0].timestamp_ms if frames else 0
+        # Keep ~6 Hz on extended previews too. Replay clips retain all samples.
+        budget = min(1801, max(361, 1 + span_ms * 6 // 1000))
+        count = len(frames) if full_trace or len(frames) <= budget else budget - len(indices)
         indices.update(round(i * (len(frames) - 1) / max(1, count - 1)) for i in range(count))
-        result["trace"] = [frames[i].to_dict() for i in sorted(indices)]
+        result["trace"] = [
+            {
+                **frames[i].to_dict(),
+                "world_m": [frames[i].position_x, frames[i].position_y, frames[i].position_z],
+            }
+            for i in sorted(indices)
+        ]
     return result

@@ -1,6 +1,9 @@
 // One reference and an optional pending setup test per source. No raw frames.
 let comparisonId = 0;
-const pinKey = () => 'ft_reference_v1_' + (report.source === 'sample' ? 'sample' : 'game');
+function referenceKey(source) {
+  return 'ft_reference_v1_' + (source === 'sample' ? 'sample' : 'game');
+}
+const pinKey = () => referenceKey(report.source);
 const pendingKey = () => pinKey() + '_pending';
 function readPin(key) {
   try {
@@ -14,6 +17,7 @@ function pick() {
     corner: currentBend(),
     car: report.car,
     run_id: report.run_id,
+    recorded_us: report.recorded_us,
     demo: report.source === 'sample',
     index: selectedCorner,
     saved: new Date().toLocaleString(),
@@ -24,11 +28,13 @@ const samePass = (a, b) =>
 $('pin').onclick = () => {
   localStorage.setItem(pinKey(), JSON.stringify(pick()));
   localStorage.removeItem(pendingKey());
+  recordingUI.referenceChanged();
   showCompare();
 };
 $('clear').onclick = () => {
   localStorage.removeItem(pinKey());
   localStorage.removeItem(pendingKey());
+  recordingUI.referenceChanged();
   showCompare();
 };
 $('intent').onchange = () => showCompare($('intent').value);
@@ -60,7 +66,7 @@ const outcomes = {
     '录入弯前至少半秒、完整弯道和胎温。旧基准只能查看差值。',
     'Incomplete evidence',
   ],
-  conditions: ['两趟条件有差异', '先对齐走线、入弯速度和胎温，再判断调校。', 'Conditions differ'],
+  conditions: ['两趟条件有差异', '先核对下方触发的条件，保持原设定复跑。', 'Conditions differ'],
   inputs: ['驾驶输入有变化', '先复现相同操作，暂不把差异归给调校。', 'Inputs differ'],
   driver: ['操作变化可见', '保持车辆设定，只重复这一项操作，检查效果是否稳定。', 'Driving test'],
   unknown: ['需要说明改动', '游戏没有提供调校滑块。请选择 B 趟改了什么。', 'Change unknown'],
@@ -107,6 +113,137 @@ const timing = {
   overlap: tr('与侧滑起点在同一区间', 'near slip onset'),
   unknown: tr('侧滑起点未知', 'onset unavailable'),
 };
+const conditionLabels = {
+  profile: tr('分段输入', 'Input profile'),
+  approach: tr('弯前输入', 'Approach inputs'),
+  approach_brake: tr('弯前平均制动', 'Approach brake'),
+  approach_throttle: tr('弯前平均油门', 'Approach throttle'),
+  approach_steer: tr('弯前平均转向', 'Approach steering'),
+  path_gap: tr('五点最大距离', 'Largest landmark gap'),
+  length_m: tr('弯长', 'Length'),
+  duration_ms: tr('弯道时长', 'Duration'),
+  entry_kmh: conditions.entry,
+  entry_temp_c: conditions.entry_temp_c,
+  throttle_pct: tr('弯内平均油门', 'Bend throttle'),
+  brake_pct: tr('弯内平均制动', 'Bend brake'),
+  event_gear: tr('侧滑起点挡位', 'Gear at slip onset'),
+  speed: conditions.entry,
+};
+function conditionLine(key, check, names) {
+  const compare = (x, y) => names[0] + ' ' + x + ' → ' + names[1] + ' ' + y;
+  const item = node('div', null, 'condition-row');
+  const head = node('div');
+  head.append(node('b', conditionLabels[key], check.triggered ? 'caution' : ''));
+  item.append(head);
+  if (key === 'event_gear') {
+    head.append(node('span', compare(gearText(check.a, true), gearText(check.b, true))));
+    item.append(
+      node('small', tr('请在侧滑起点保持稳定前进挡。', 'Hold a steady forward gear at slip onset.')),
+    );
+    return item;
+  }
+  const unit = check.unit === '%' ? '%' : ' ' + check.unit;
+  const deltaUnit = check.delta_unit === 'pp' ? tr(' 个百分点', ' pp') : ' ' + check.delta_unit;
+  const gap = key === 'path_gap';
+  const values = gap
+    ? tr('弯长 ', 'Distance ') + check.station_pct + '%'
+    : compare(check.a + unit, check.b + unit);
+  head.append(node('span', values));
+  const difference = (check.delta > 0 && !gap ? '+' : '') + check.delta + deltaUnit;
+  const threshold = (check.operator === '>=' ? '≥ ' : '> ') + check.limit;
+  const relative = {
+    length_m: tr('较长一趟的 10%', '10% of longer'),
+    speed: tr('较快一趟的 10%', '10% of faster'),
+    duration_ms: tr('前一趟的 20%', '20% of first'),
+  }[key];
+  const note =
+    difference +
+    tr(' · 绝对差 ', ' · |Δ| ') +
+    threshold +
+    tr(' 触发', ' triggers') +
+    (relative ? ' (' + relative + ')' : '');
+  item.append(node('small', note));
+  if (check.triggered) {
+    const extra = Number((Math.abs(check.delta) - check.limit).toFixed(4));
+    if (extra > 0)
+      item.append(node('small', tr('超过门槛 ', 'Above threshold by ') + extra + deltaUnit, 'caution'));
+  }
+  return item;
+}
+
+function showConditions(tip, decision) {
+  const names =
+    decision.mismatch === 'ba' ? ['B', 'A₂'] : decision.mismatch === 'aa' ? ['A', 'A₂'] : ['A', 'B'];
+  for (const [arm, keys] of Object.entries(decision.missing || {}))
+    tip.append(
+      node(
+        'div',
+        names[arm === 'a' ? 0 : 1] +
+          tr(' 缺少 ', ' missing ') +
+          keys.map((key) => conditionLabels[key]).join(' / '),
+        'caution',
+      ),
+    );
+  const checks = Object.entries(decision.checks || {});
+  if (decision.profiles)
+    tip.append(
+      node(
+        'p',
+        names[0] + ' ' + decision.profiles[0] + ' → ' + names[1] + ' ' + decision.profiles[1],
+        'caution',
+      ),
+    );
+  if (!checks.length) {
+    // Earlier journal entries stored only short flags.
+    if (decision.flags?.length)
+      tip.append(node('div', decision.flags.map((k) => conditions[k]).join(' · '), 'caution'));
+    return;
+  }
+  const other = node('details', null, 'condition-list');
+  const ok = checks.filter(([, check]) => !check.triggered);
+  other.append(node('summary', names.join(' → ') + tr(' · 通过的条件 ', ' · passed checks ') + ok.length));
+  for (const [key, check] of checks) (check.triggered ? tip : other).append(conditionLine(key, check, names));
+  const context = node(
+    'p',
+    tr(
+      '弯前均值按入弯前 300–400 ms 加权。请对齐刹车点和转向点，分弯起点偏移也会改变均值。',
+      'Approach inputs are weighted over 300–400 ms before turn-in. Align braking and steering points. A shifted bend boundary can also change the mean.',
+    ),
+    'fine',
+  );
+  (decision.flags?.includes('approach') ? tip : other).append(context);
+  if (ok.length) tip.append(other);
+}
+
+function showBlocked(out, result) {
+  const group = node('div');
+  const pair = { aa: 'A → A₂', ba: 'B → A₂' }[result.mismatch] || 'A → B';
+  group.append(
+    node(
+      'p',
+      pair + tr(' 暂不比较 · ', ' Cannot compare · ') + result.reasons.map((k) => problems[k]).join(' / '),
+      'caution',
+    ),
+  );
+  if (result.checks?.speed) group.append(conditionLine('speed', result.checks.speed, pair.split(' → ')));
+  const path = result.checks?.path;
+  if (path) {
+    const flags = [
+      tr('起中终三点最大距离 ', 'Largest start/middle/end gap ') +
+        path.gap_m +
+        ' m' +
+        tr(' · 上限 ', ' · limit ') +
+        path.limit_m +
+        ' m',
+    ];
+    if (path.opposite) flags.push(tr('行驶方向不一致', 'Travel directions disagree'));
+    if (path.direction[0] !== path.direction[1]) flags.push(tr('左右弯不一致', 'Bend directions disagree'));
+    if (path.short_path) flags.push(tr('起终点相距不足 5 m', 'Less than 5 m between start and end'));
+    group.append(node('p', flags.join(' · '), 'fine'));
+  }
+  out.append(group);
+}
+
 function showDecision(out, result) {
   const decision = result.return_check || result.attribution;
   if (!decision || !outcomes[decision.status]) return;
@@ -166,27 +303,31 @@ function showDecision(out, result) {
       ),
     );
   }
-  if (decision.flags?.length)
-    tip.append(node('div', decision.flags.map((k) => conditions[k]).join(' · '), 'caution'));
+  showConditions(tip, decision);
   for (const c of decision.changes || []) {
-    const delta =
-      signed(c.delta, c.channel === 'gear' ? 0 : 1) +
-      (c.channel === 'gear' ? tr(' 挡', ' gear') : tr(' 个百分点', ' pp'));
+    const gear = c.channel === 'gear';
+    const unit = gear ? tr(' 挡', ' gear') : tr(' 个百分点', ' pp');
+    const delta = c.unstable ? tr('挡位未稳定', 'Unstable gear') : signed(c.delta, gear ? 0 : 1) + unit;
     tip.append(
       node(
         'div',
-        c.from_pct +
-          '–' +
-          c.to_pct +
-          '%  ·  ' +
-          controls[c.channel] +
-          ' ' +
-          delta +
-          '  ·  ' +
-          timing[c.order],
-        'fine',
+        c.from_pct + '–' + c.to_pct + '% · ' + controls[c.channel] + ' ' + delta + ' · ' + timing[c.order],
+        'caution',
       ),
     );
+    if (c.a && c.b) {
+      const renderValue = (v) => (gear ? gearText(v, true) : v + '%');
+      const examples = c.a.map((v, i) => renderValue(v) + ' → ' + renderValue(c.b[i]));
+      const criterion = c.unstable
+        ? tr('请避开换挡再复测', 'Recheck clear of shifts')
+        : (c.a.length === 2
+            ? tr('连续两段同向差值均 ', 'Two same-sign gaps each ')
+            : tr('单段差值 ', 'One gap ')) +
+          '≥ ' +
+          c.limit +
+          unit;
+      tip.append(node('div', examples.join(' / ') + ' · ' + criterion, 'fine'));
+    }
   }
   for (const key of decision.new_power_slip || []) {
     const axle = key.startsWith('front') ? tr('前轴', 'Front ') : tr('后轴', 'Rear ');
@@ -281,6 +422,16 @@ async function showCompare(intent, confirmed = false) {
   $('pin').textContent = a ? tr('替换基准', 'Replace A') : tr('固定为 A', 'Pin as A');
   $('pin').disabled = !!pending || !current.corner.clean || !current.corner.complete;
   $('intent').disabled = !!pending;
+  if (current.corner.duration_ms > 60000 || current.run_id.startsWith('replay-')) {
+    $('pin').disabled = true;
+    guide.textContent = current.run_id.startsWith('replay-')
+      ? tr(
+          '恢复的录像缺少完整记录或原驾驶编号，仅供查看。',
+          'Incomplete or unidentified recording. Read-only review.',
+        )
+      : tr('连续转弯超过 60 秒，仅供查看。', 'Turns over 60 seconds are read-only.');
+    return;
+  }
   if (!pending && (!a || samePass(a, current))) {
     guide.textContent = current.demo
       ? a
@@ -339,13 +490,7 @@ async function showCompare(intent, confirmed = false) {
     const answer = await api('/api/tune/compare', runs);
     if (seq !== comparisonId) return;
     if (!answer.comparable) {
-      out.append(
-        node(
-          'p',
-          tr('暂不比较 · ', 'Cannot compare · ') + answer.reasons.map((k) => problems[k]).join(' / '),
-          'caution',
-        ),
-      );
+      showBlocked(out, answer);
       return;
     }
     $('single-tip').hidden = true;

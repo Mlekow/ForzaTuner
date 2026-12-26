@@ -104,8 +104,16 @@ def attach(report):
         if not result or not c["complete"] or not c["clean"]:
             result = evaluate(c, None, [], "quality", [], label="—", demo=bool(demo))
             if c["clean"] and c["complete"] and not demo:
-                zh, en = MESSAGES["pending"]
-                result.update(status="pending", reason=None, advice_zh=zh, advice=en)
+                if report.get("source") == "replay":
+                    result.update(
+                        status="unavailable",
+                        reason=None,
+                        advice_zh="未找到本弯当时的基准记录。回放不会补写历史。",
+                        advice="No original baseline record for this bend. Replay does not train history.",
+                    )
+                else:
+                    zh, en = MESSAGES["pending"]
+                    result.update(status="pending", reason=None, advice_zh=zh, advice=en)
         _apply(c, result)
     for issue in report.get("issues", []):
         _refresh_priority(issue["metric"], report)

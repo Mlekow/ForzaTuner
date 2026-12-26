@@ -9,6 +9,7 @@ from __future__ import annotations
 from math import dist
 
 from .inputs import BINS
+from .matching import MAX_LANDMARK_M, MAX_LENGTH_DELTA
 from .priorities import repeat_setting, repeated_pattern
 
 ADVICE = {
@@ -18,7 +19,7 @@ ADVICE = {
     "setup_test": "After the driving check, try only the listed adjustment if adjustable. Restore A and compare.",
     "motion": "No consistent chassis response across unchanged runs. Check the slip windows before changing setup.",
     "missing": "Capture a new reference with a full input profile and known temperatures.",
-    "conditions": "Match the route, entry speed, tire temperature and run duration before judging the setup.",
+    "conditions": "Recheck the flagged conditions and repeat before judging the setup.",
     "inputs": "Inputs differ. Repeat with the same controls before crediting the setup.",
     "driver": "Driving inputs changed. Repeat with this setup and isolate one driving action.",
     "unknown": "Specify what changed between passes. Setup values are not part of the stream.",
@@ -39,6 +40,64 @@ def _decision(status, **evidence):
     return {"status": status, "advice": ADVICE[status], **evidence}
 
 
+# Both the compact verdict and the expanded dashboard use these same checks.
+MEAN_LIMITS = {"throttle_pct": 10, "brake_pct": 10, "entry_temp_c": 10}
+DURATION_FRACTION = 0.20
+
+
+def difference(a, b, unit, limit, *, strict=False, delta=None):
+    """Describe the rejection rule. Percent input differences are percentage points."""
+    value = round(b - a, 9) if delta is None else delta
+    limit = round(limit, 9)
+    return {
+        "a": a,
+        "b": b,
+        "unit": unit,
+        "delta": value,
+        "delta_unit": "pp" if unit == "%" else unit,
+        "limit": limit,
+        "operator": ">" if strict else ">=",
+        "triggered": abs(value) > limit if strict else abs(value) >= limit,
+    }
+
+
+def _checks(x, y, a, b, delta):
+    gaps = [dist(p, q) for p, q in zip(a["points"], b["points"], strict=True)]
+    gap = max(gaps)
+    checks = {
+        "path_gap": {
+            "delta": round(gap, 4),
+            "delta_unit": "m",
+            "limit": MAX_LANDMARK_M,
+            "operator": ">",
+            "triggered": gap > MAX_LANDMARK_M,
+            "station_pct": 25 * gaps.index(gap),
+        },
+        "length_m": difference(
+            a["length_m"],
+            b["length_m"],
+            "m",
+            MAX_LENGTH_DELTA * max(a["length_m"], b["length_m"]),
+            strict=True,
+        ),
+        "entry_kmh": difference(x["entry_kmh"], y["entry_kmh"], "km/h", 3, delta=delta["entry_kmh"]),
+        "duration_ms": difference(
+            x["duration_ms"],
+            y["duration_ms"],
+            "ms",
+            DURATION_FRACTION * x["duration_ms"],
+            strict=True,
+            delta=delta["duration_ms"],
+        ),
+    }
+    for key in ("brake", "throttle", "steer"):
+        checks["approach_" + key] = difference(a["approach"][key], b["approach"][key], "%", 15)
+    for key, limit in MEAN_LIMITS.items():
+        unit = "°C" if key == "entry_temp_c" else "%"
+        checks[key] = difference(x[key], y[key], unit, limit, delta=delta[key])
+    return checks
+
+
 def _input_changes(a, b, onsets):
     changes = []
     for key in ("brake", "throttle", "steer", "gear"):
@@ -48,7 +107,8 @@ def _input_changes(a, b, onsets):
             sustained = i + 1 < BINS and abs(diff[i + 1]) >= limit and value * diff[i + 1] > 0
             if abs(value) < limit or not (sustained or (key != "gear" and abs(value) >= 30)):
                 continue
-            lo, hi = 100 * i / BINS, 100 * (i + 1) / BINS
+            count = 1 if key != "gear" and abs(value) >= 30 else 2
+            lo, hi = 100 * i / BINS, 100 * (i + count) / BINS
             order = "unknown"
             if onsets:
                 # Avoid calling a change a late correction when only one
@@ -61,8 +121,23 @@ def _input_changes(a, b, onsets):
                     order = "overlap"
                 else:
                     order = "between"
+            # A sustained change needs two adjacent, same-sign bins. Include both
+            # values so the driver can reproduce the rule from a saved comparison.
+            a_values = a[key][i : i + count]
+            b_values = b[key][i : i + count]
+            unstable = key == "gear" and any(not 1 <= g <= 10 for g in a_values + b_values)
             changes.append(
-                {"channel": key, "from_pct": lo, "to_pct": hi, "delta": value, "order": order}
+                {
+                    "channel": key,
+                    "from_pct": lo,
+                    "to_pct": hi,
+                    "order": order,
+                    "delta": None if unstable else value,
+                    "a": a_values,
+                    "b": b_values,
+                    "limit": 30 if count == 1 else limit,
+                    "unstable": unstable,
+                }
             )
             break
     return sorted(changes, key=lambda c: c["from_pct"])
@@ -71,20 +146,35 @@ def _input_changes(a, b, onsets):
 def assess_pair(x, y, delta, cautions, intent, drivetrain):
     adjustment = None
     a, b = x.get("profile"), y.get("profile")
-    if any(not p or not p["resolved"] or not p.get("approach") for p in (a, b)) or not all(
-        k in delta for k in ("entry_temp_c", "throttle_pct", "brake_pct")
-    ):
-        return _decision("missing", intent=intent, matched=False, changes=[], flags=[])
+    missing = {}
+    for arm, c, profile in (("a", x, a), ("b", y, b)):
+        absent = [key for key in MEAN_LIMITS if c.get(key) is None]
+        if not profile or not profile["resolved"]:
+            absent.append("profile")
+        elif not profile.get("approach"):
+            absent.append("approach")
+        if absent:
+            missing[arm] = absent
+    if missing:
+        return _decision("missing", intent=intent, matched=False, changes=[], flags=[], missing=missing)
     events = [c["event"] for c in (x, y) if c.get("event")]
     changes = _input_changes(a, b, [e["distance_pct"] for e in events])
-    gap = max(dist(p, q) for p, q in zip(a["points"], b["points"], strict=True))
+    checks = _checks(x, y, a, b, delta)
     flags = []
-    if gap > 5 or min(a["length_m"], b["length_m"]) < 0.9 * max(a["length_m"], b["length_m"]):
+    if checks["path_gap"]["triggered"] or checks["length_m"]["triggered"]:
         flags.append("line")
-    if any(abs(a["approach"][k] - b["approach"][k]) >= 15 for k in ("brake", "throttle", "steer")):
+    if any(checks["approach_" + k]["triggered"] for k in ("brake", "throttle", "steer")):
         flags.append("approach")
-    if abs(delta["entry_kmh"]) >= 3:
+    if checks["entry_kmh"]["triggered"]:
         flags.append("entry")
+    if any(not 1 <= e["gear"] <= 10 for e in events):
+        # A raw transition code at onset cannot establish a repeated steady gear.
+        flags.append("event_gear")
+        checks["event_gear"] = {
+            "a": (x.get("event") or {}).get("gear"),
+            "b": (y.get("event") or {}).get("gear"),
+            "triggered": True,
+        }
     flags.extend(k for k in ("entry_temp_c", "duration") if k in cautions)
     changed = bool(changes or {"throttle_pct", "brake_pct"}.intersection(cautions))
     references = [c.get("benchmark") or {} for c in (x, y)]
@@ -130,7 +220,9 @@ def assess_pair(x, y, delta, cautions, intent, drivetrain):
         matched=not flags and not changed and status != "profile_mismatch",
         changes=changes,
         flags=flags,
-        max_path_gap_m=round(gap, 1),
+        checks=checks,
+        profiles=[ref["label"] for ref in references] if status == "profile_mismatch" else None,
+        max_path_gap_m=round(checks["path_gap"]["delta"], 1),
     )
 
 
@@ -140,7 +232,13 @@ def check_return(a, b, restored, ab, aa, ba):
         if not result["attribution"]["matched"]:
             check = result["attribution"]
             return _decision(
-                check["status"], mismatch=pair, flags=check["flags"], changes=check["changes"]
+                check["status"],
+                mismatch=pair,
+                flags=check["flags"],
+                changes=check["changes"],
+                checks=check.get("checks", {}),
+                profiles=check.get("profiles"),
+                missing=check.get("missing", {}),
             )
     if aa["attribution"]["status"] == "personal_hold":
         return _decision("personal_hold", mismatch="aa")

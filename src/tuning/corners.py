@@ -7,7 +7,13 @@ from math import dist
 
 from src.telemetry.packet import TelemetryData
 
-from .attribution import assess_pair, check_return
+from .attribution import (
+    DURATION_FRACTION,
+    MEAN_LIMITS,
+    assess_pair,
+    check_return,
+    difference,
+)
 from .dynamics import diagnose_corner
 from .inputs import (
     CONTEXT_MS,
@@ -16,6 +22,7 @@ from .inputs import (
     input_profile,
     speed_mismatch,
 )
+from .matching import earlier_session
 
 SPEED_MIN_MS = 5.0
 LATERAL_G_CORNER = 0.30
@@ -249,6 +256,8 @@ def compare_runs(a: dict, b: dict, intent: str = "unknown") -> dict:
     """Comparison of two selected segments. Deltas are B minus A, never a verdict."""
     x, y = a["corner"], b["corner"]
     reasons = []
+    if any(r["run_id"].startswith("replay-") for r in (a, b)):
+        reasons.append("recovered")
     if a["demo"] != b["demo"]:
         reasons.append("source")
     if not a["car"]["ordinal"] or any(
@@ -257,7 +266,7 @@ def compare_runs(a: dict, b: dict, intent: str = "unknown") -> dict:
         reasons.append("car")
     if a["run_id"] == b["run_id"] and max(x["start_ms"], y["start_ms"]) <= min(x["end_ms"], y["end_ms"]):
         reasons.append("overlap")
-    elif a["run_id"] == b["run_id"] and x["start_ms"] > y["start_ms"]:
+    elif earlier_session(a, b) or (a["run_id"] == b["run_id"] and x["start_ms"] > y["start_ms"]):
         reasons.append("order")
     if not x["complete"] or not y["complete"]:
         reasons.append("partial")
@@ -266,17 +275,30 @@ def compare_runs(a: dict, b: dict, intent: str = "unknown") -> dict:
     vectors = [
         [end - start for start, end in zip(c["path"][0], c["path"][-1], strict=True)] for c in (x, y)
     ]
-    if (
-        sum(u * v for u, v in zip(*vectors, strict=True)) <= 0
-        or x["direction"] != y["direction"]
-        or any(dist(c["path"][0], c["path"][-1]) < 5 for c in (x, y))
-        or any(dist(s, t) > 20 for s, t in zip(x["path"], y["path"], strict=True))
-    ):
+    wrong_way = sum(u * v for u, v in zip(*vectors, strict=True)) <= 0
+    gap = max(dist(s, t) for s, t in zip(x["path"], y["path"], strict=True))
+    short_path = any(dist(c["path"][0], c["path"][-1]) < 5 for c in (x, y))
+    if wrong_way or x["direction"] != y["direction"] or short_path or gap > 20:
         reasons.append("path")
-    if min(x["entry_kmh"], y["entry_kmh"]) < 0.9 * max(x["entry_kmh"], y["entry_kmh"]):
+    speed_check = difference(
+        x["entry_kmh"], y["entry_kmh"], "km/h", 0.1 * max(x["entry_kmh"], y["entry_kmh"]), strict=True
+    )
+    if speed_check["triggered"]:
         reasons.append("speed")
     if reasons:
-        return {"comparable": False, "reasons": reasons}
+        # Expose only the failed eligibility checks. No outcome deltas across different bends.
+        checks = {}
+        if "speed" in reasons:
+            checks["speed"] = speed_check
+        if "path" in reasons:
+            checks["path"] = {
+                "gap_m": round(gap, 3),
+                "limit_m": 20,
+                "opposite": wrong_way,
+                "short_path": short_path,
+                "direction": [x["direction"], y["direction"]],
+            }
+        return {"comparable": False, "reasons": reasons, "checks": checks}
     delta = {
         key: round(y[key] - x[key], 2) for key in ("entry_kmh", "min_kmh", "exit_kmh", "duration_ms")
     }
@@ -285,12 +307,12 @@ def compare_runs(a: dict, b: dict, intent: str = "unknown") -> dict:
             100 * (y["loss_ms"][key] / y["duration_ms"] - x["loss_ms"][key] / x["duration_ms"]), 1
         )
     cautions = []
-    for key, limit in (("throttle_pct", 10), ("brake_pct", 10), ("entry_temp_c", 10)):
+    for key, limit in MEAN_LIMITS.items():
         if x.get(key) is not None and y.get(key) is not None:
             delta[key] = round(y[key] - x[key], 1)
             if abs(delta[key]) >= limit:
                 cautions.append(key)
-    if abs(delta["duration_ms"]) > 0.2 * x["duration_ms"]:
+    if abs(delta["duration_ms"]) > DURATION_FRACTION * x["duration_ms"]:
         cautions.append("duration")
     if delta["exit_kmh"] < -2 and min(delta["front_pp"], delta["rear_pp"], delta["both_pp"]) < -5:
         cautions.append("slower_exit")
@@ -307,8 +329,8 @@ def compare_experiment(a, b, intent="unknown", restored=None):
         raise ValueError("A return to baseline requires a setup test")
     aa = compare_runs(a, restored, "repeat")
     ba = compare_runs(b, restored, "setup")
-    for other in (aa, ba):
+    for label, other in (("aa", aa), ("ba", ba)):
         if not other["comparable"]:
-            return {**other, "restored_mismatch": True}
+            return {**other, "restored_mismatch": True, "mismatch": label}
     result["return_check"] = check_return(a, b, restored, result, aa, ba)
     return result

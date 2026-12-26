@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import (
     BaseModel,
@@ -22,6 +22,7 @@ from pydantic import (
     model_validator,
 )
 
+from src.api import recordings
 from src.api.evidence import Bias, Dynamics, restore_evidence
 from src.api.learning import LiveLearning, attach, hydrate
 from src.db import baselines, effects
@@ -79,7 +80,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     await init_db()
     learning = LiveLearning((await asyncio.to_thread(baselines.status))["revision"])
     app.state.learning = learning
-    listener.on_frame = learning.receive
+    recorder = recordings.recorder
+
+    def receive(run_id, frame):
+        recorder.mark_run(run_id)
+        learning.receive(run_id, frame)
+
+    listener.on_datagram = recorder.receive
+    listener.on_frame = receive
     worker = asyncio.create_task(learning.work())
     tasks = [asyncio.create_task(listener.start()), asyncio.create_task(_broadcast_loop())]
     try:
@@ -89,7 +97,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        listener.on_frame = None
+        listener.on_frame = listener.on_datagram = None
+        await asyncio.to_thread(recorder.stop)
         await learning.queue.put(None)
         await worker
         del app.state.learning
@@ -122,6 +131,8 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+app.include_router(recordings.router)
 
 # Mount front-end static files
 if os.path.exists(FRONTEND_DIR):
@@ -237,7 +248,7 @@ def diagnose(seconds: Seconds = 15):
 @app.get("/api/tune/review")
 def corner_review(seconds: Seconds = 15, sample: Literal["a", "b", "c", "a2"] | None = None):
     window = sample_window(sample) if sample else store.snapshot(seconds)
-    return attach(review(window, trace=True, sample=sample))
+    return JSONResponse(attach(review(window, trace=True, sample=sample)))
 
 
 class Vehicle(BaseModel):
@@ -381,6 +392,7 @@ class Run(BaseModel):
     car: Vehicle
     demo: bool
     run_id: str = Field(min_length=1, max_length=64)
+    recorded_us: int | None = Field(None, ge=0)
     corner: Corner
 
 
@@ -438,6 +450,8 @@ async def add_trial(trial: TrialInput):
     for key in ("a", "b", "restored"):
         if key in runs and (runs[key]["demo"] or runs[key]["run_id"].startswith("sample-")):
             raise HTTPException(422, "Do not save synthetic examples to driving history.")
+        if key in runs and runs[key]["run_id"].startswith("replay-"):
+            raise HTTPException(422, "Recovered recordings without original run identity are read-only.")
     comparison = compare_experiment(**runs)
     if not comparison["comparable"]:
         raise HTTPException(422, "A comparable pair is required.")
